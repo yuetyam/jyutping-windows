@@ -253,9 +253,14 @@ BOOL CJyutping::_IsKeyEaten(_In_ ITfContext *pContext, UINT codeIn, _Out_ UINT *
     BOOL isUnshiftedApostrophe = shouldHandlePunctuation && !isShifting &&
         punctuationKey->keyCode == VK_OEM_7;
 
+    CANDIDATE_MODE candidateMode = _candidateMode;
 #ifdef JYUTPING_IPC_TYPING_PROBE
-    if (isNoModifier && pContext == _pContext && _candidateMode == CANDIDATE_NONE &&
-        !_pCandidateListUIPresenter && pCompositionProcessorEngine->IsIpcTypingRevision() &&
+    if (_pCandidateListUIPresenter && _pCandidateListUIPresenter->_AreCandidatesPending())
+    {
+        candidateMode = CANDIDATE_NONE;
+    }
+    if (isNoModifier && pContext == _pContext && candidateMode == CANDIDATE_NONE &&
+        pCompositionProcessorEngine->IsIpcTypingRevision() &&
         (*pCodeOut == VK_SPACE || pCompositionProcessorEngine->IsIpcNumberSelection(*pCodeOut)))
     {
         if (pKeyState)
@@ -277,7 +282,7 @@ BOOL CJyutping::_IsKeyEaten(_In_ ITfContext *pContext, UINT codeIn, _Out_ UINT *
         //
         _KEYSTROKE_STATE evaluatedKeyState;
         _KEYSTROKE_STATE* pEvaluatedKeyState = pKeyState != nullptr ? pKeyState : &evaluatedKeyState;
-        if (pCompositionProcessorEngine->IsVirtualKeyNeed(*pCodeOut, pwch, _IsComposing(), _candidateMode, pEvaluatedKeyState))
+        if (pCompositionProcessorEngine->IsVirtualKeyNeed(*pCodeOut, pwch, _IsComposing(), candidateMode, pEvaluatedKeyState))
         {
             BOOL isSyllableSeparator = isUnshiftedApostrophe &&
                 pEvaluatedKeyState->Function == FUNCTION_INPUT;
@@ -310,7 +315,7 @@ BOOL CJyutping::_IsKeyEaten(_In_ ITfContext *pContext, UINT codeIn, _Out_ UINT *
     //
     if (isFullWidth && pCompositionProcessorEngine->IsCharacterFormConvertible(wch))
     {
-        if (_candidateMode == CANDIDATE_NONE)
+        if (candidateMode == CANDIDATE_NONE)
         {
             if (pKeyState)
             {
@@ -663,7 +668,6 @@ void CJyutping::RefreshCandidateListAfterCharacterVariantChange()
     _pCompositionProcessorEngine->GetCandidateList(&candidateList);
     if (candidateList.Count() > 0)
     {
-        _pCandidateListUIPresenter->_ClearList();
         _pCandidateListUIPresenter->_SetText(&candidateList);
         _pCandidateListUIPresenter->_SetSelection(static_cast<int>(selectedCandidateIndex));
     }

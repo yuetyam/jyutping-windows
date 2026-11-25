@@ -56,6 +56,7 @@ public:
 #ifdef JYUTPING_IPC_TYPING_PROBE
     void PrepareIpcSuggestions();
     bool IsIpcTypingRevision() const { return _isIpcTypingRevision; }
+    bool IsAwaitingIpcSuggestion() const { return _awaitingIpcSuggestion; }
     bool IsCurrentIpcSuggestion(uint64_t revision) const;
     bool IsIpcNumberSelection(UINT key);
     bool DeferIpcSelection(UINT key);

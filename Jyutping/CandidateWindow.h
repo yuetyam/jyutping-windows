@@ -39,6 +39,8 @@ public:
 
     void _AddString(_Inout_ CCandidateListItem *pCandidateItem);
     void _ClearList();
+    void _SetCandidatesPending(bool isPending) { _areCandidatesPending = isPending; }
+    bool _AreCandidatesPending() const { return _areCandidatesPending; }
     UINT _GetCount()
     {
         return _candidateList.Count();
@@ -93,6 +95,7 @@ private:
 private:
     // Selection and display state
     UINT _currentSelection;                             // Currently selected candidate index
+    bool _areCandidatesPending = false;
     CJyutpingArray<CCandidateListItem> _candidateList; // List of all candidate items
     CJyutpingArray<UINT> _pageStartIndices;            // Starting indices for each page
 

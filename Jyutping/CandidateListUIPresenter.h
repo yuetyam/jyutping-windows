@@ -74,14 +74,15 @@ public:
     void _SetOptionsSelection(UINT selection);
 
     void _SetText(_In_ CJyutpingArray<CCandidateListItem> *pCandidateList);
-    void _ClearList();
+    void _SetCandidatesPending();
+    bool _AreCandidatesPending() const { return _pCandidateWnd && _pCandidateWnd->_AreCandidatesPending(); }
     VOID _SetTextColor(COLORREF crColor, COLORREF crBkColor);
     VOID _SetFillColor(HBRUSH hBrush);
 
     DWORD_PTR _GetSelectedCandidateString(_Outptr_result_maybenull_ const WCHAR **ppwchCandidateString);
     DWORD_PTR _GetSelectedCandidateInputCount();
     BOOL _GetSelectedCandidateIndex(_Out_ UINT *pCandidateIndex);
-    BOOL _SetSelectionInPage(int nPos) { return (_pCandidateWnd != nullptr) ? _pCandidateWnd->_SetSelectionInPage(nPos) : FALSE; }
+    BOOL _SetSelectionInPage(int nPos) { return _pCandidateWnd && !_AreCandidatesPending() && _pCandidateWnd->_SetSelectionInPage(nPos); }
 
     BOOL _MoveSelection(_In_ int offSet);
     BOOL _SetSelection(_In_ int selectedIndex);

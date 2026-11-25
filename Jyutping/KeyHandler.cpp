@@ -229,6 +229,12 @@ HRESULT CJyutping::_HandleCompositionInputWorker(_In_ CCompositionProcessorEngin
     {
         pCompositionProcessorEngine->PrepareIpcSuggestions();
     }
+    const bool awaitingSuggestion = _pContext == pContext && pCompositionProcessorEngine->IsAwaitingIpcSuggestion();
+    if (awaitingSuggestion && _pCandidateListUIPresenter && _candidateMode == CANDIDATE_INCREMENTAL)
+    {
+        // Keep the last rows visible while the lookup runs. Only the new revision can be selected.
+        _pCandidateListUIPresenter->_SetCandidatesPending();
+    }
 #endif
     HRESULT hr = S_OK;
     CJyutpingArray<CStringRange> readingStrings;
@@ -247,6 +253,13 @@ HRESULT CJyutping::_HandleCompositionInputWorker(_In_ CCompositionProcessorEngin
         }
     }
 
+#ifdef JYUTPING_IPC_TYPING_PROBE
+    if (awaitingSuggestion)
+    {
+        return hr;
+    }
+#endif
+
     //
     // Get candidate string from composition processor engine
     //
@@ -259,7 +272,6 @@ HRESULT CJyutping::_HandleCompositionInputWorker(_In_ CCompositionProcessorEngin
         hr = _CreateAndStartCandidate(pCompositionProcessorEngine, ec, pContext);
         if (SUCCEEDED(hr))
         {
-            _pCandidateListUIPresenter->_ClearList();
             _pCandidateListUIPresenter->_SetText(&candidateList);
         }
     }
@@ -477,6 +489,10 @@ HRESULT CJyutping::_HandleCompositionFinalize(TfEditCookie ec, _In_ ITfContext *
 {
     HRESULT hr = S_OK;
 
+    if (isCandidateList && _pCandidateListUIPresenter && _pCandidateListUIPresenter->_AreCandidatesPending())
+    {
+        return _HandleCompositionFinalizeRaw(ec, pContext);
+    }
     if (isCandidateList && _pCandidateListUIPresenter)
     {
         // Finalize selected candidate string from CCandidateListUIPresenter
@@ -604,7 +620,15 @@ HRESULT CJyutping::_HandleCompositionConvert(TfEditCookie ec, _In_ ITfContext *p
         {
             return S_OK;
         }
-        return _pCandidateListUIPresenter ? _HandleCandidateConvert(ec, pContext) : _CommitIpcTypingSelection(ec, pContext, VK_SPACE);
+        if (_pCompositionProcessorEngine->IsAwaitingIpcSuggestion())
+        {
+            return _HandleCompositionFinalizeRaw(ec, pContext);
+        }
+        if (_pCandidateListUIPresenter && !_pCandidateListUIPresenter->_AreCandidatesPending())
+        {
+            return _HandleCandidateConvert(ec, pContext);
+        }
+        return _CommitIpcTypingSelection(ec, pContext, VK_SPACE);
     }
 #endif
     HRESULT hr = S_OK;
@@ -819,7 +843,8 @@ HRESULT CJyutping::_HandlePunctuationKey(TfEditCookie ec, _In_ ITfContext *pCont
 
 HRESULT CJyutping::_FinalizeBeforePunctuation(TfEditCookie ec, _In_ ITfContext *pContext)
 {
-    if (_pCandidateListUIPresenter != nullptr && _candidateMode != CANDIDATE_NONE)
+    if (_pCandidateListUIPresenter != nullptr && _candidateMode != CANDIDATE_NONE &&
+        !_pCandidateListUIPresenter->_AreCandidatesPending())
     {
         const WCHAR* candidateText = nullptr;
         DWORD_PTR candidateLength = _pCandidateListUIPresenter->_GetSelectedCandidateString(&candidateText);

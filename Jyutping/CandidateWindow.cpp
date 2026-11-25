@@ -625,6 +625,11 @@ LRESULT CALLBACK CCandidateWindow::_WindowProcCallback(_In_ HWND wndHandle, UINT
 
 void CCandidateWindow::_HandleMouseMsg(_In_ UINT mouseMsg, _In_ POINT point)
 {
+    if (_areCandidatesPending && !_optionsMode)
+    {
+        SetCursor(LoadCursor(nullptr, IDC_ARROW));
+        return;
+    }
     switch (mouseMsg)
     {
     case WM_MOUSEMOVE:

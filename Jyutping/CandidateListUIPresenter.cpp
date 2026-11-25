@@ -24,6 +24,10 @@ const int MOVETO_BOTTOM = -1;
 
 HRESULT CJyutping::_HandleCandidateFinalize(TfEditCookie ec, _In_ ITfContext *pContext)
 {
+    if (_pCandidateListUIPresenter && _pCandidateListUIPresenter->_AreCandidatesPending())
+    {
+        return S_FALSE;
+    }
     HRESULT hr = S_OK;
     DWORD_PTR candidateLen = 0;
     const WCHAR* pCandidateString = nullptr;
@@ -128,6 +132,12 @@ HRESULT CJyutping::_HandleIncrementalCandidateFinalize(
 
 HRESULT CJyutping::_HandleCandidateConvert(TfEditCookie ec, _In_ ITfContext *pContext)
 {
+#ifdef JYUTPING_IPC_TYPING_PROBE
+    if (_pCandidateListUIPresenter && _pCandidateListUIPresenter->_AreCandidatesPending())
+    {
+        return _HandleCompositionConvert(ec, pContext);
+    }
+#endif
     return _HandleCandidateWorker(ec, pContext);
 }
 
@@ -267,7 +277,10 @@ HRESULT CJyutping::_HandleCandidateArrowKey(TfEditCookie ec, _In_ ITfContext *pC
     ec;
     pContext;
 
-    _pCandidateListUIPresenter->AdviseUIChangedByArrowKey(keyFunction);
+    if (_pCandidateListUIPresenter)
+    {
+        _pCandidateListUIPresenter->AdviseUIChangedByArrowKey(keyFunction);
+    }
 
     return S_OK;
 }
@@ -286,24 +299,25 @@ HRESULT CJyutping::_HandleCandidateSelectByNumber(TfEditCookie ec, _In_ ITfConte
         return S_FALSE;
     }
 
-    if (_pCandidateListUIPresenter)
-    {
-        if (_pCandidateListUIPresenter->_SetSelectionInPage(iSelectAsNumber))
-        {
-            return _HandleCandidateConvert(ec, pContext);
-        }
-    }
-
 #ifdef JYUTPING_IPC_TYPING_PROBE
-    if (!_pCandidateListUIPresenter && pContext == _pContext && _pCompositionProcessorEngine->IsIpcTypingRevision())
+    if (pContext == _pContext && _pCompositionProcessorEngine->IsIpcTypingRevision() &&
+        (!_pCandidateListUIPresenter || _pCandidateListUIPresenter->_AreCandidatesPending()))
     {
         if (_pCompositionProcessorEngine->DeferIpcSelection(uCode))
         {
             return S_OK;
         }
+        if (!_pCompositionProcessorEngine->IsAwaitingIpcSuggestion())
+        {
+            return _CommitIpcTypingSelection(ec, pContext, uCode);
+        }
         return _HandleCompositionFinalizeRaw(ec, pContext);
     }
 #endif
+    if (_pCandidateListUIPresenter && _pCandidateListUIPresenter->_SetSelectionInPage(iSelectAsNumber))
+    {
+        return _HandleCandidateConvert(ec, pContext);
+    }
     return S_FALSE;
 }
 
@@ -737,6 +751,10 @@ STDAPI CCandidateListUIPresenter::GetPageIndex(UINT *pIndex, UINT uSize, UINT *p
 
 STDAPI CCandidateListUIPresenter::SetPageIndex(UINT *pIndex, UINT uPageCnt)
 {
+    if (_AreCandidatesPending())
+    {
+        return S_FALSE;
+    }
     if (!_pCandidateWnd)
     {
         return E_FAIL;
@@ -768,6 +786,10 @@ STDAPI CCandidateListUIPresenter::GetCurrentPage(UINT *puPage)
 
 STDAPI CCandidateListUIPresenter::SetSelection(UINT nIndex)
 {
+    if (_AreCandidatesPending())
+    {
+        return S_FALSE;
+    }
     if (_pCandidateWnd)
     {
         _pCandidateWnd->_SetSelectionIndex(nIndex);
@@ -784,6 +806,10 @@ STDAPI CCandidateListUIPresenter::SetSelection(UINT nIndex)
 
 STDAPI CCandidateListUIPresenter::Finalize(void)
 {
+    if (_AreCandidatesPending())
+    {
+        return S_FALSE;
+    }
     _CandidateChangeNotification(CAND_ITEM_SELECT);
     return S_OK;
 }
@@ -1031,9 +1057,10 @@ void CCandidateListUIPresenter::_SetText(_In_ CJyutpingArray<CCandidateListItem>
         return;
     }
 
+    _pCandidateWnd->_ClearList();
     AddCandidateToCandidateListUI(pCandidateList);
-
     SetCandidatePageIndices(pCandidateList);
+    _pCandidateWnd->_SetCandidatesPending(false);
 
     if (_isShowMode)
     {
@@ -1114,21 +1141,12 @@ void CCandidateListUIPresenter::SetCandidatePageIndices(_In_ CJyutpingArray<CCan
         delete [] puPageIndex;
     }
 }
-//+---------------------------------------------------------------------------
-//
-// _ClearList
-//
-//----------------------------------------------------------------------------
-
-void CCandidateListUIPresenter::_ClearList()
+void CCandidateListUIPresenter::_SetCandidatesPending()
 {
-    if (_pCandidateWnd == nullptr)
+    if (_pCandidateWnd)
     {
-        return;
+        _pCandidateWnd->_SetCandidatesPending(true);
     }
-
-    _pCandidateWnd->_ClearList();
-    _pCandidateWnd->_InvalidateRect();
 }
 
 //+---------------------------------------------------------------------------
@@ -1170,7 +1188,7 @@ DWORD_PTR CCandidateListUIPresenter::_GetSelectedCandidateString(_Outptr_result_
     {
         *ppwchCandidateString = nullptr;
     }
-    if (_pCandidateWnd == nullptr)
+    if (_pCandidateWnd == nullptr || _AreCandidatesPending())
     {
         return 0;
     }
@@ -1180,7 +1198,7 @@ DWORD_PTR CCandidateListUIPresenter::_GetSelectedCandidateString(_Outptr_result_
 
 DWORD_PTR CCandidateListUIPresenter::_GetSelectedCandidateInputCount()
 {
-    if (_pCandidateWnd == nullptr)
+    if (_pCandidateWnd == nullptr || _AreCandidatesPending())
     {
         return 0;
     }
@@ -1196,7 +1214,7 @@ BOOL CCandidateListUIPresenter::_GetSelectedCandidateIndex(_Out_ UINT *pCandidat
     }
 
     *pCandidateIndex = 0;
-    if (_pCandidateWnd == nullptr)
+    if (_pCandidateWnd == nullptr || _AreCandidatesPending())
     {
         return FALSE;
     }
@@ -1492,6 +1510,10 @@ void CCandidateListUIPresenter::RemoveSpecificCandidateFromList(_In_ LCID Locale
 
 void CCandidateListUIPresenter::AdviseUIChangedByArrowKey(_In_ KEYSTROKE_FUNCTION arrowKey)
 {
+    if (_AreCandidatesPending())
+    {
+        return;
+    }
     switch (arrowKey)
     {
     case FUNCTION_MOVE_UP:
