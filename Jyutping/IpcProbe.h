@@ -39,8 +39,9 @@ public:
 #ifdef JYUTPING_BACKEND_RPC
     using SettingsCallback = void (*)(void*, const BackendSettingsSnapshot&);
     void SetSettingsCallback(SettingsCallback callback);
-    bool HasSettings() const { return _settingsSnapshot.revision != 0; }
-    bool QueueSetting(UINT field, DWORD value);
+    void RefreshSettings();
+    void QueueSetting(UINT field, DWORD value);
+    DWORD RequestedSetting(UINT field, DWORD currentValue) const;
     bool HasInputMemory() const { return _memoryEnabled; }
     uint64_t MemoryGeneration() const { return _memoryGeneration; }
     const std::array<unsigned char, 16>& MemoryInstance() const { return _memoryInstance; }
@@ -79,8 +80,8 @@ private:
     bool _memoryEnabled = false;
     BackendSettingsSnapshot _settingsSnapshot;
     std::array<std::optional<DWORD>, 8> _settingsWrites{};
+    std::array<std::optional<DWORD>, 8> _inFlightSettingsWrites{};
     uint64_t _settingsEpoch = 0;
-    uint64_t _appliedSettingsEpoch = 0;
     bool _settingsPoll = false;
     UINT_PTR _settingsTimer = 0;
     SettingsCallback _settingsCallback = nullptr;

@@ -29,7 +29,14 @@ extern "C" __declspec(dllexport) DWORD JyutpingReadSettings(uint32_t* values, ui
 
 extern "C" __declspec(dllexport) DWORD JyutpingWriteSetting(uint32_t field, uint32_t value)
 {
-    return client.SetSetting(field, value, snapshot.instance);
+    try
+    {
+        return client.SetSetting(field, value, snapshot);
+    }
+    catch (const std::bad_alloc&)
+    {
+        return ERROR_NOT_ENOUGH_MEMORY;
+    }
 }
 
 extern "C" __declspec(dllexport) BOOL JyutpingHasInputMemory()

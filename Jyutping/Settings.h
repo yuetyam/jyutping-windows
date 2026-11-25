@@ -90,8 +90,8 @@ class SettingsStore
 public:
     SettingsStore();
 
-    // Loads the persisted settings. In a process that can persist, this also migrates the legacy settings key.
-    SettingsLoadResult Load() const;
+    // Loads persisted settings and optionally migrates the legacy key when this process can persist.
+    SettingsLoadResult Load(bool migrateLegacy = true) const;
     // Writes every setting that differs from the stored value.
     bool Save(const ImeSettings& settings) const;
     // Writes one setting if it differs from the stored value.

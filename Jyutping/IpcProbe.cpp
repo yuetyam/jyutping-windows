@@ -8,6 +8,7 @@
 #ifdef JYUTPING_BACKEND_RPC
 #include "InstallPath.h"
 #include "Settings.h"
+#include <algorithm>
 #include <array>
 #endif
 
@@ -112,6 +113,8 @@ struct Reply
 #ifdef JYUTPING_BACKEND_RPC
     std::optional<BackendSettingsSnapshot> settings;
     uint64_t settingsEpoch = 0;
+    bool settingWriteFailed = false;
+    bool settingsDisconnected = false;
 #endif
 };
 
@@ -310,7 +313,6 @@ struct IpcProbe::Work
     bool hasQuery;
     std::vector<MemoryWrite> memoryWrites;
     std::array<std::optional<DWORD>, 8> settingsWrites;
-    std::array<unsigned char, 16> settingsInstance;
     uint64_t settingsEpoch;
     bool readSettings;
 #endif
@@ -465,17 +467,30 @@ void IpcProbe::SetSettingsCallback(SettingsCallback callback)
     _settingsCallback = callback;
 }
 
-bool IpcProbe::QueueSetting(UINT field, DWORD value)
+void IpcProbe::RefreshSettings()
 {
-    if (!HasSettings() || field >= _settingsWrites.size())
+    if (_window)
     {
-        return false;
+        _settingsPoll = true;
+        Submit();
+    }
+}
+
+void IpcProbe::QueueSetting(UINT field, DWORD value)
+{
+    if (!_window || field >= _settingsWrites.size())
+    {
+        MessageBeep(MB_ICONWARNING);
+        return;
     }
     _settingsWrites[field] = value;
     ++_settingsEpoch;
-    _settingsPoll = true;
-    Submit();
-    return true;
+    RefreshSettings();
+}
+
+DWORD IpcProbe::RequestedSetting(UINT field, DWORD currentValue) const
+{
+    return _settingsWrites[field].value_or(_inFlightSettingsWrites[field].value_or(currentValue));
 }
 
 bool IpcProbe::QueueMemoryWrite(BackendMemoryOperation operation, const std::wstring& text, const std::wstring& romanization)
@@ -520,7 +535,7 @@ void IpcProbe::Submit()
 #endif
 #ifdef JYUTPING_BACKEND_RPC
         , _generation, _pendingStandard, _pendingMode, _pendingTrigger, _pending, {},
-        {}, _settingsSnapshot.instance, _settingsEpoch, _settingsCallback && (_settingsPoll || (_pending && !HasSettings()))
+        {}, _settingsEpoch, _settingsCallback && (_settingsPoll || (_pending && !_settingsSnapshot.revision))
 #endif
     };
     if (!work)
@@ -528,12 +543,18 @@ void IpcProbe::Submit()
         _pending = false;
 #ifdef JYUTPING_BACKEND_RPC
         _memoryWrites.clear();
+        if (std::ranges::any_of(_settingsWrites, [](const auto& value) { return value.has_value(); }))
+        {
+            _settingsWrites = {};
+            MessageBeep(MB_ICONWARNING);
+        }
 #endif
         return;
     }
 #ifdef JYUTPING_BACKEND_RPC
     work->memoryWrites.swap(_memoryWrites);
     work->settingsWrites.swap(_settingsWrites);
+    _inFlightSettingsWrites = work->settingsWrites;
     _settingsPoll = false;
 #endif
     _pending = false;
@@ -545,6 +566,13 @@ void IpcProbe::Submit()
     DestroyThreadpoolEnvironment(&environment);
     if (!_state->busy)
     {
+#ifdef JYUTPING_BACKEND_RPC
+        if (std::ranges::any_of(_inFlightSettingsWrites, [](const auto& value) { return value.has_value(); }))
+        {
+            MessageBeep(MB_ICONWARNING);
+        }
+        _inFlightSettingsWrites = {};
+#endif
         delete work;
         WriteProbeLog(L"Jyutping IPC probe: could not submit worker");
     }
@@ -566,9 +594,15 @@ void CALLBACK IpcProbe::Run(PTP_CALLBACK_INSTANCE instance, void* context)
         {
             if (work->settingsWrites[field])
             {
-                const DWORD status = work->state->client.SetSetting(field, *work->settingsWrites[field], work->settingsInstance);
-                if (status != ERROR_SUCCESS)
+                const DWORD status = work->state->client.SetSetting(field, *work->settingsWrites[field], work->state->settings);
+                if (status == ERROR_SUCCESS)
                 {
+                    reply.settings = work->state->settings;
+                    reply.settingsEpoch = work->settingsEpoch;
+                }
+                else
+                {
+                    reply.settingWriteFailed = true;
                     wchar_t line[100];
                     swprintf_s(line, L"Jyutping IPC probe: backend setting update failed (%lu)", status);
                     WriteProbeLog(line);
@@ -610,11 +644,15 @@ void CALLBACK IpcProbe::Run(PTP_CALLBACK_INSTANCE instance, void* context)
         {
             reply.settingsEpoch = work->settingsEpoch;
             const DWORD settingsStatus = work->state->client.GetSettings(work->state->settings);
-            if (settingsStatus != ERROR_SUCCESS)
+            if (settingsStatus == ERROR_SUCCESS)
             {
-                work->state->settings = {};
+                reply.settings = work->state->settings;
             }
-            reply.settings = work->state->settings;
+            else
+            {
+                reply.settingsDisconnected = settingsStatus == RPC_S_SERVER_UNAVAILABLE || settingsStatus == RPC_S_CALL_FAILED ||
+                    settingsStatus == RPC_S_CALL_FAILED_DNE || settingsStatus == ERROR_RETRY;
+            }
         }
 #elif defined(JYUTPING_RPC_PROBE)
         typingQuery = !work->spell.empty();
@@ -626,6 +664,9 @@ void CALLBACK IpcProbe::Run(PTP_CALLBACK_INSTANCE instance, void* context)
     catch (const std::bad_alloc&)
     {
         reply = {L"worker allocation", ERROR_NOT_ENOUGH_MEMORY};
+#ifdef JYUTPING_BACKEND_RPC
+        reply.settingWriteFailed = std::ranges::any_of(work->settingsWrites, [](const auto& value) { return value.has_value(); });
+#endif
     }
     auto completedAt = Clock::now();
     std::lock_guard lock(work->state->mutex);
@@ -652,6 +693,12 @@ void IpcProbe::OnResult()
             Microseconds(Clock::now() - result->completedAt));
         WriteProbeLog(line);
     }
+#ifdef JYUTPING_BACKEND_RPC
+    if (result)
+    {
+        _inFlightSettingsWrites = {};
+    }
+#endif
     Submit();
 #ifdef JYUTPING_RPC_PROBE
     if (result && result->hasQuery)
@@ -677,27 +724,28 @@ void IpcProbe::OnResult()
     }
 #endif
 #ifdef JYUTPING_BACKEND_RPC
+    if (result && result->reply.settingWriteFailed)
+    {
+        MessageBeep(MB_ICONWARNING);
+    }
+    if (result && result->reply.settingsDisconnected && _hasListener)
+    {
+        _hasListener = false;
+        if (!_pending)
+        {
+            Measure(Clock::duration::zero());
+        }
+    }
     if (result && result->reply.settings && result->reply.settingsEpoch == _settingsEpoch)
     {
-        const bool changed = _settingsSnapshot != *result->reply.settings || _appliedSettingsEpoch != _settingsEpoch;
-        _settingsSnapshot = *result->reply.settings;
-        if (HasSettings())
+        if (!_settingsTimer)
         {
-            if (!_settingsTimer)
-            {
-                _settingsTimer = SetTimer(_window, SettingsTimerId, SettingsPollMs, nullptr);
-            }
-            if (changed)
-            {
-                _appliedSettingsEpoch = _settingsEpoch;
-                _settingsCallback(_callbackContext, _settingsSnapshot);
-            }
+            _settingsTimer = SetTimer(_window, SettingsTimerId, SettingsPollMs, nullptr);
         }
-        else if (_settingsTimer)
+        if (_settingsSnapshot != *result->reply.settings)
         {
-            KillTimer(_window, _settingsTimer);
-            _settingsTimer = 0;
-            Measure(Clock::duration::zero());
+            _settingsSnapshot = *result->reply.settings;
+            _settingsCallback(_callbackContext, _settingsSnapshot);
         }
     }
 #endif
@@ -731,8 +779,7 @@ LRESULT CALLBACK IpcProbe::WindowProc(HWND window, UINT message, WPARAM wParam, 
 #ifdef JYUTPING_BACKEND_RPC
     if (message == WM_TIMER && probe->_settingsTimer && wParam == probe->_settingsTimer)
     {
-        probe->_settingsPoll = true;
-        probe->Submit();
+        probe->RefreshSettings();
         return 0;
     }
     if (message == WM_TIMER && probe->_healthTimer && wParam == probe->_healthTimer)

@@ -241,6 +241,7 @@ private:
     SettingsStore _settingsStore;
     CGlobalSettings _globalSettings;
     BOOL _isApplyingSettings;
+    bool _usesBackendSettings = false;
     BOOL _isMirroringConversionMode;
 
     // Configuration data

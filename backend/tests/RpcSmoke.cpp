@@ -305,6 +305,7 @@ bool CheckProtocol(char command)
 int main()
 {
     BackendRpcClient client;
+    BackendSettingsSnapshot settings;
     char command[32];
     while (fgets(command, sizeof(command), stdin))
     {
@@ -327,8 +328,28 @@ int main()
         case 'e':
             passed = status == ERROR_SUCCESS && candidate.text.empty() && candidate.romanization.empty();
             break;
+        case 'a':
+        {
+            // A fresh worker can write an explicit preference before its first settings poll.
+            BackendRpcClient settingsClient;
+            passed = settingsClient.SetSetting(4, 8, settings) == ERROR_SUCCESS && settings.revision && settings.values[4] == 8 &&
+                settingsClient.SetSetting(4, 7, settings) == ERROR_SUCCESS && settings.values[4] == 7;
+            break;
+        }
+        case 'r':
+        {
+            const auto previous = settings;
+            passed = client.GetSettings(settings) == ERROR_SUCCESS && settings.instance != previous.instance &&
+                settings.values[4] == 9 && settings.values[7] == 19;
+            break;
+        }
         case 'd':
             passed = status == RPC_S_SERVER_UNAVAILABLE || status == RPC_S_CALL_FAILED || status == RPC_S_CALL_FAILED_DNE;
+            if (passed)
+            {
+                const auto previous = settings;
+                passed = client.SetSetting(4, 3, settings) != ERROR_SUCCESS && settings == previous;
+            }
             break;
         case 'p':
             passed = status == ERROR_SUCCESS && CheckProtocol(command[0]);

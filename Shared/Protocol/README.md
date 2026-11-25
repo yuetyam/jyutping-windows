@@ -29,6 +29,10 @@ A version 2 listener with input memory includes learned matches and their databa
 
 A listener started with `--settings`, `--settings-key`, or `--installed` offers `GetSettings` and `SetSetting`. Snapshots contain eight DWORDs in the order defined by the Windows `SettingKind` enum and a 64-bit revision scoped to the server instance. A fetch with the latest revision returns `JyutpingNotModified`. Writes validate a single field and return the resulting snapshot. The server re-reads durable preferences on fetch so a client can reconcile external registry changes. The TSF probe polls every second and keeps live input mode in the TSF compartments.
 
+The preview DLL sends explicit preference changes from its worker and applies confirmed snapshots on the owning TSF thread. A failed write signals an error and keeps the last confirmed values. The worker keeps polling after a disconnect and reconciles with the new listener's snapshot. An uncertain write is attempted once. Across sessions, the last successful registry write for each field determines its durable value.
+
+The shared registry key carries durable changes from older clients. The preview publishes confirmed settings to the existing TSF global compartments for those clients. It reads the live input mode from the session compartment and uses durable preference snapshots for the other fields. A legacy client's compartment-only preference change reaches the preview once a legacy desktop client persists it to the shared registry.
+
 ## Endpoint and access
 
 The endpoint uses `ncalrpc`, the Windows session number, and the logon SID. The listener grants access to the logon SID and can grant access to one named AppContainer during compatibility testing. Each authenticated call is checked against the server's user SID, logon SID, and session. The client requests local RPC authentication against its user SID. The endpoint reservation allows one listener per logon. The listener registers a 1 KiB call-size limit and configures RPC for four concurrent calls.

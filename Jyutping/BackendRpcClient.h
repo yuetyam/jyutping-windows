@@ -80,13 +80,13 @@ public:
     bool HasInputMemory() const;
     bool HasMemoryTransfer() const;
     DWORD GetSettings(BackendSettingsSnapshot& snapshot);
-    DWORD SetSetting(uint32_t field, uint32_t value, const std::array<unsigned char, 16>& expectedInstance);
+    DWORD SetSetting(uint32_t field, uint32_t value, BackendSettingsSnapshot& snapshot);
 
 private:
     DWORD Connect();
     void Disconnect();
     DWORD ApplySettingsReply(const struct JyutpingRequestIdentity& identity, DWORD status, const struct JyutpingSettingsReply& reply,
-        BackendSettingsSnapshot* snapshot);
+        BackendSettingsSnapshot& snapshot);
 
     RPC_BINDING_HANDLE _binding = nullptr;
     std::array<unsigned char, 16> _client{};

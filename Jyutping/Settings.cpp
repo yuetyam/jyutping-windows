@@ -366,7 +366,7 @@ SettingsStore::SettingsStore() :
 {
 }
 
-SettingsLoadResult SettingsStore::Load() const
+SettingsLoadResult SettingsStore::Load(bool migrateLegacy) const
 {
     SettingsLoadResult result;
 
@@ -388,7 +388,7 @@ SettingsLoadResult SettingsStore::Load() const
     if (_canPersist)
     {
         // This process sees the real registry: either migrate the legacy settings, or the defaults are genuine.
-        if (hasLegacySettings)
+        if (hasLegacySettings && migrateLegacy)
         {
             Save(legacySettings);
         }

@@ -336,6 +336,9 @@ BOOL CCompositionProcessorEngine::SetupLanguageProfile(LANGID langid, REFGUID gu
     _guidProfile = guidLanguageProfile;
     _tfClientId = tfClientId;
 
+#if defined(JYUTPING_BACKEND_RPC) && defined(JYUTPING_IPC_TYPING_PROBE)
+    _usesBackendSettings = !isSecureMode;
+#endif
     SetupPreserved(pThreadMgr, tfClientId);
     SetupGlobalSettings(pThreadMgr, tfClientId);
     _isApplyingSettings = TRUE;
@@ -372,6 +375,14 @@ void CCompositionProcessorEngine::ApplyPersistedSettings(_In_ ITfThreadMgr *pThr
         return;
     }
 
+#if defined(JYUTPING_BACKEND_RPC) && defined(JYUTPING_IPC_TYPING_PROBE)
+    if (_usesBackendSettings)
+    {
+        _ipcProbe.RefreshSettings();
+        ApplyCompartmentsFromSettings(pThreadMgr);
+        return;
+    }
+#endif
     // Change notifications keep the settings in sync while the profile is active; this re-reads them in case the
     // profile was reactivated after missing a change.
     ApplySharedSettings(LoadSharedSettings());
@@ -398,17 +409,20 @@ ImeSettings CCompositionProcessorEngine::LoadSharedSettings()
 {
     // Fill in from the registry the settings that no IME instance has published in this session yet. Only
     // authoritative values are published, so that a sandboxed view of the registry never overrides the real settings.
-    SettingsLoadResult persisted = _settingsStore.Load();
+    const auto persisted = _usesBackendSettings && !_settingsStore.CanPersist() ? SettingsLoadResult{} : _settingsStore.Load(!_usesBackendSettings);
     ImeSettings settings = persisted.settings;
 
-    for (UINT index = 0; index < SettingKindCount; ++index)
+    // The backend owns durable preferences in preview hosts. Bootstrap from the real registry when available,
+    // and use only the session's live input mode from the global compartments.
+    const UINT sharedSettingCount = _usesBackendSettings ? static_cast<UINT>(SettingKind::InputMethodMode) + 1 : SettingKindCount;
+    for (UINT index = 0; index < sharedSettingCount; ++index)
     {
         SettingKind kind = static_cast<SettingKind>(index);
         DWORD sharedValue = 0;
         if (_globalSettings.Read(kind, sharedValue) && SetSettingValue(settings, kind, sharedValue))
         {
             // Persist changes made while only sandboxed apps were running, which could not write the registry.
-            if (SettingValue(persisted.settings, kind) != sharedValue)
+            if (!_usesBackendSettings && SettingValue(persisted.settings, kind) != sharedValue)
             {
                 _settingsStore.SaveSetting(kind, sharedValue);
             }
@@ -432,15 +446,18 @@ void CCompositionProcessorEngine::ChangeSetting(SettingKind kind, DWORD value)
     }
 
 #if defined(JYUTPING_BACKEND_RPC) && defined(JYUTPING_IPC_TYPING_PROBE)
-    if (kind != SettingKind::InputMethodMode && _ipcProbe.QueueSetting(static_cast<UINT>(kind), value))
+    if (_usesBackendSettings && kind != SettingKind::InputMethodMode)
     {
-        ApplySharedSettings(settings);
+        _ipcProbe.QueueSetting(static_cast<UINT>(kind), value);
         return;
     }
 #endif
     // Apply locally first, so that this client stays responsive even if the global compartment is unavailable.
     ApplySharedSettings(settings);
-    _settingsStore.SaveSetting(kind, value);
+    if (!_usesBackendSettings)
+    {
+        _settingsStore.SaveSetting(kind, value);
+    }
     _globalSettings.Publish(kind, value);
 }
 
@@ -456,6 +473,12 @@ void CCompositionProcessorEngine::GlobalSettingChangedCallback(_In_ void *contex
 
 void CCompositionProcessorEngine::OnGlobalSettingChanged(SettingKind kind)
 {
+    // A legacy compartment notification may be an echo of our own publication or a session-only value.
+    // Legacy clients with registry access persist their change there before publishing it.
+    if (_usesBackendSettings && kind != SettingKind::InputMethodMode)
+    {
+        return;
+    }
     DWORD sharedValue = 0;
     if (!_globalSettings.Read(kind, sharedValue) || SettingValue(_settings, kind) == sharedValue)
     {
@@ -470,9 +493,7 @@ void CCompositionProcessorEngine::OnGlobalSettingChanged(SettingKind kind)
 
     // Any process that can persist keeps the registry in step, so that a change made in a packaged or AppContainer
     // app still survives a sign-out.
-#if defined(JYUTPING_BACKEND_RPC) && defined(JYUTPING_IPC_TYPING_PROBE)
-    if (kind == SettingKind::InputMethodMode || !_ipcProbe.QueueSetting(static_cast<UINT>(kind), sharedValue))
-#endif
+    if (!_usesBackendSettings)
     {
         _settingsStore.SaveSetting(kind, sharedValue);
     }
@@ -1090,6 +1111,16 @@ void CCompositionProcessorEngine::OnPreservedKey(REFGUID rguid, _Out_ BOOL *pIsE
             *pIsEaten = FALSE;
             return;
         }
+#if defined(JYUTPING_BACKEND_RPC) && defined(JYUTPING_IPC_TYPING_PROBE)
+        if (_usesBackendSettings)
+        {
+            const auto field = SettingKind::CharacterForm;
+            const auto form = static_cast<CharacterForm>(_ipcProbe.RequestedSetting(static_cast<UINT>(field), SettingValue(_settings, field)));
+            SetCharacterForm(form == CharacterForm::FullWidth ? CharacterForm::HalfWidth : CharacterForm::FullWidth);
+            *pIsEaten = TRUE;
+            return;
+        }
+#endif
         BOOL isFullWidth = FALSE;
         CCompartment CompartmentCharacterForm(pThreadMgr, tfClientId, Global::JyutpingGuidCompartmentCharacterForm);
         HRESULT hr = CompartmentCharacterForm._GetCompartmentBOOL(isFullWidth);
@@ -1117,6 +1148,16 @@ void CCompositionProcessorEngine::OnPreservedKey(REFGUID rguid, _Out_ BOOL *pIsE
             *pIsEaten = FALSE;
             return;
         }
+#if defined(JYUTPING_BACKEND_RPC) && defined(JYUTPING_IPC_TYPING_PROBE)
+        if (_usesBackendSettings)
+        {
+            const auto field = SettingKind::PunctuationForm;
+            const auto form = static_cast<PunctuationForm>(_ipcProbe.RequestedSetting(static_cast<UINT>(field), SettingValue(_settings, field)));
+            SetPunctuationForm(form == PunctuationForm::Cantonese ? PunctuationForm::English : PunctuationForm::Cantonese);
+            *pIsEaten = TRUE;
+            return;
+        }
+#endif
         BOOL isCantonesePunctuation = FALSE;
         CCompartment CompartmentPunctuationForm(pThreadMgr, tfClientId, Global::JyutpingGuidCompartmentPunctuationForm);
         HRESULT hr = CompartmentPunctuationForm._GetCompartmentBOOL(isCantonesePunctuation);
@@ -1735,7 +1776,7 @@ CharacterVariant CCompositionProcessorEngine::CurrentCharacterVariant() const
 
 void CCompositionProcessorEngine::SetCharacterVariant(CharacterVariant variant)
 {
-    if (_settings.characterVariant == variant)
+    if (!_usesBackendSettings && _settings.characterVariant == variant)
     {
         return;
     }
@@ -1751,7 +1792,7 @@ DWORD CCompositionProcessorEngine::CurrentCandidatePageSize() const
 void CCompositionProcessorEngine::SetCandidatePageSize(DWORD pageSize)
 {
     DWORD normalizedPageSize = CandidatePageSizeFromRawValue(pageSize);
-    if (_settings.candidatePageSize == normalizedPageSize)
+    if (!_usesBackendSettings && _settings.candidatePageSize == normalizedPageSize)
     {
         return;
     }
@@ -1766,6 +1807,11 @@ PunctuationForm CCompositionProcessorEngine::CurrentPunctuationForm() const
 
 void CCompositionProcessorEngine::SetPunctuationForm(PunctuationForm form)
 {
+    if (_usesBackendSettings)
+    {
+        ChangeSetting(SettingKind::PunctuationForm, static_cast<DWORD>(form));
+        return;
+    }
     if (_settings.punctuationForm == form || _pTextService == nullptr)
     {
         return;
@@ -1793,6 +1839,11 @@ CharacterForm CCompositionProcessorEngine::CurrentCharacterForm() const
 
 void CCompositionProcessorEngine::SetCharacterForm(CharacterForm form)
 {
+    if (_usesBackendSettings)
+    {
+        ChangeSetting(SettingKind::CharacterForm, static_cast<DWORD>(form));
+        return;
+    }
     if (_settings.characterForm == form || _pTextService == nullptr)
     {
         return;
@@ -1821,7 +1872,7 @@ DWORD CCompositionProcessorEngine::CurrentCandidateFontSize() const
 void CCompositionProcessorEngine::SetCandidateFontSize(DWORD fontSize)
 {
     DWORD normalizedFontSize = CandidateFontSizeFromRawValue(fontSize);
-    if (_settings.candidateFontSize == normalizedFontSize)
+    if (!_usesBackendSettings && _settings.candidateFontSize == normalizedFontSize)
     {
         return;
     }
@@ -1836,7 +1887,7 @@ DWORD CCompositionProcessorEngine::CurrentCandidateNumberFontSize() const
 void CCompositionProcessorEngine::SetCandidateNumberFontSize(DWORD fontSize)
 {
     DWORD normalizedFontSize = CandidateNumberFontSizeFromRawValue(fontSize);
-    if (_settings.candidateNumberFontSize == normalizedFontSize)
+    if (!_usesBackendSettings && _settings.candidateNumberFontSize == normalizedFontSize)
     {
         return;
     }
@@ -1851,7 +1902,7 @@ DWORD CCompositionProcessorEngine::CurrentCandidateCommentFontSize() const
 void CCompositionProcessorEngine::SetCandidateCommentFontSize(DWORD fontSize)
 {
     DWORD normalizedFontSize = CandidateCommentFontSizeFromRawValue(fontSize);
-    if (_settings.candidateCommentFontSize == normalizedFontSize)
+    if (!_usesBackendSettings && _settings.candidateCommentFontSize == normalizedFontSize)
     {
         return;
     }
@@ -2096,6 +2147,10 @@ void CCompositionProcessorEngine::PrivateCompartmentsUpdated(_In_ ITfThreadMgr *
     {
         PersistCharacterFormFromCompartment(pThreadMgr);
         PersistPunctuationFormFromCompartment(pThreadMgr);
+        if (_usesBackendSettings)
+        {
+            ApplyCompartmentsFromSettings(pThreadMgr);
+        }
     }
 }
 
@@ -2120,7 +2175,11 @@ void CCompositionProcessorEngine::PersistCharacterFormFromCompartment(_In_ ITfTh
         return;
     }
 
-    ChangeSetting(SettingKind::CharacterForm, static_cast<DWORD>(CharacterFormFromFullWidth(isFullWidth)));
+    const auto form = CharacterFormFromFullWidth(isFullWidth);
+    if (!_usesBackendSettings || form != _settings.characterForm)
+    {
+        ChangeSetting(SettingKind::CharacterForm, static_cast<DWORD>(form));
+    }
 }
 
 void CCompositionProcessorEngine::PersistPunctuationFormFromCompartment(_In_ ITfThreadMgr *pThreadMgr)
@@ -2132,7 +2191,11 @@ void CCompositionProcessorEngine::PersistPunctuationFormFromCompartment(_In_ ITf
         return;
     }
 
-    ChangeSetting(SettingKind::PunctuationForm, static_cast<DWORD>(PunctuationFormFromCantonesePunctuation(isCantonesePunctuation)));
+    const auto form = PunctuationFormFromCantonesePunctuation(isCantonesePunctuation);
+    if (!_usesBackendSettings || form != _settings.punctuationForm)
+    {
+        ChangeSetting(SettingKind::PunctuationForm, static_cast<DWORD>(form));
+    }
 }
 
 //+---------------------------------------------------------------------------

@@ -69,6 +69,8 @@ try {
     Assert-Passed $first 'Protocol negotiation, identity, normal and reverse candidate lists'
     Send-Command $first 'learn'
     Assert-Passed $first 'Remember and rank a learned candidate'
+    Send-Command $first 'acknowledged-settings'
+    Assert-Passed $first 'First settings write opens a connection and returns the confirmed snapshot'
     Send-Command $first 'settings'
     Assert-Passed $first 'Validated field update and unchanged revision'
     $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($settingsKey, $true)
@@ -89,7 +91,7 @@ try {
     Stop-TestProcess $server
     $server = $null
     Send-Command $first 'disconnected'
-    Assert-Passed $first 'Disconnect'
+    Assert-Passed $first 'Disconnect preserves the last confirmed settings snapshot'
     $server = Start-TestProcess $serverExe $serverArguments
     if ((Read-TestLine $server 'Restarted listener') -ne 'Listening on local RPC') { throw 'Listener restart failed' }
     Send-Command $second 'memory'
@@ -102,6 +104,8 @@ try {
     Assert-Passed $second 'Clear rejects an old learning generation'
     Send-Command $second 'verify-settings'
     Assert-Passed $second 'Settings survive restart'
+    Send-Command $first 'reconnect-settings'
+    Assert-Passed $first 'Settings snapshot reconciles after restarting the listener'
     Send-Command $first 'query'
     Assert-Passed $first 'Reconnect from the same client'
 }

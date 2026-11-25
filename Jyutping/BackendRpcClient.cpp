@@ -499,18 +499,22 @@ DWORD BackendRpcClient::GetSettings(BackendSettingsSnapshot& snapshot)
     request.knownRevision = snapshot.instance == _instance ? snapshot.revision : 0;
     JyutpingSettingsReply reply{};
     const DWORD status = CallGetSettings(_binding, request, reply);
-    return ApplySettingsReply(request.identity, status, reply, &snapshot);
+    return ApplySettingsReply(request.identity, status, reply, snapshot);
 }
 
-DWORD BackendRpcClient::SetSetting(uint32_t field, uint32_t value, const std::array<unsigned char, 16>& expectedInstance)
+DWORD BackendRpcClient::SetSetting(uint32_t field, uint32_t value, BackendSettingsSnapshot& snapshot)
 {
+    if (!_binding)
+    {
+        const DWORD status = Connect();
+        if (status != ERROR_SUCCESS)
+        {
+            return status;
+        }
+    }
     if (!HasSettings())
     {
         return ERROR_NOT_SUPPORTED;
-    }
-    if (expectedInstance != _instance)
-    {
-        return ERROR_RETRY;
     }
     JyutpingSetSettingRequest request{};
     request.version = JyutpingEngineProtocolVersion;
@@ -523,11 +527,11 @@ DWORD BackendRpcClient::SetSetting(uint32_t field, uint32_t value, const std::ar
     request.value = value;
     JyutpingSettingsReply reply{};
     const DWORD status = CallSetSetting(_binding, request, reply);
-    return ApplySettingsReply(request.identity, status, reply, nullptr);
+    return ApplySettingsReply(request.identity, status, reply, snapshot);
 }
 
 DWORD BackendRpcClient::ApplySettingsReply(const JyutpingRequestIdentity& identity, DWORD status, const JyutpingSettingsReply& reply,
-    BackendSettingsSnapshot* snapshot)
+    BackendSettingsSnapshot& snapshot)
 {
     if (status != RPC_S_OK || !Matches(identity, reply.identity))
     {
@@ -537,21 +541,18 @@ DWORD BackendRpcClient::ApplySettingsReply(const JyutpingRequestIdentity& identi
     switch (reply.status)
     {
     case JyutpingOk:
-        if (!reply.settingsRevision || (snapshot && snapshot->instance == _instance && reply.settingsRevision < snapshot->revision))
+        if (!reply.settingsRevision || (snapshot.instance == _instance && reply.settingsRevision < snapshot.revision))
         {
             Disconnect();
             return ERROR_INVALID_DATA;
         }
-        if (snapshot)
-        {
-            static_assert(std::tuple_size_v<decltype(BackendSettingsSnapshot::values)> == JyutpingSettingCount);
-            snapshot->instance = _instance;
-            snapshot->revision = reply.settingsRevision;
-            std::copy_n(reply.values, JyutpingSettingCount, snapshot->values.begin());
-        }
+        static_assert(std::tuple_size_v<decltype(BackendSettingsSnapshot::values)> == JyutpingSettingCount);
+        snapshot.instance = _instance;
+        snapshot.revision = reply.settingsRevision;
+        std::copy_n(reply.values, JyutpingSettingCount, snapshot.values.begin());
         return ERROR_SUCCESS;
     case JyutpingNotModified:
-        return snapshot && snapshot->instance == _instance && snapshot->revision == reply.settingsRevision ? ERROR_SUCCESS : ERROR_INVALID_DATA;
+        return snapshot.instance == _instance && snapshot.revision == reply.settingsRevision ? ERROR_SUCCESS : ERROR_INVALID_DATA;
     case JyutpingInvalidRequest: return ERROR_INVALID_PARAMETER;
     case JyutpingStorageFailure: return ERROR_WRITE_FAULT;
     case JyutpingStaleInstance: Disconnect(); return ERROR_RETRY;
