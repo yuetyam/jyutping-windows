@@ -194,7 +194,7 @@ impl EngineCandidate {
         }
 }
 
-fn query_candidates(input: &str, mode: u32, trigger_key: u32, standard: u32, form: u32) -> io::Result<(Vec<Candidate>, u64)> {
+fn query_candidates(input: &str, mode: u32, trigger_key: u32, standard: u32, form: u32, use_memory: bool) -> io::Result<(Vec<Candidate>, u64)> {
         let (reverse, expected_trigger) = match mode {
                 0 => (None, 0),
                 1 => (Some(ReverseLookup::Pinyin), b'r'),
@@ -220,11 +220,14 @@ fn query_candidates(input: &str, mode: u32, trigger_key: u32, standard: u32, for
         };
         let path = DICTIONARY_PATH.get().ok_or_else(|| io::Error::other("dictionary unavailable"))?;
         let engine = ENGINE.get().ok_or_else(|| io::Error::other("engine unavailable"))?;
+        if mode <= 1 && !engine.has_bounded_splits(input, mode == 1) {
+                return Err(io::Error::new(io::ErrorKind::Unsupported, "lookup exceeds the segmentation budget"));
+        }
         let dictionary = Dictionary::open(path)?;
         match reverse {
                 Some(method) => dictionary.reverse_candidates(engine, method, input, trigger, standard, form).map(|items| (items, 0)),
                 None => {
-                        if let Some(memory) = MEMORY_PATH.get().and_then(|path| InputMemory::open_read_only(path).ok()) {
+                        if use_memory && let Some(memory) = MEMORY_PATH.get().and_then(|path| InputMemory::open_read_only(path).ok()) {
                                 if let Ok(generation) = memory.generation() {
                                         if let Ok(items) = dictionary.suggest(engine, Some(&memory), input, standard, form) {
                                                 return Ok((items, generation));
@@ -242,8 +245,13 @@ extern "C" fn JyutpingMemoryEnabled() -> bool {
 }
 
 #[unsafe(no_mangle)]
+extern "C" fn JyutpingIsInstalled() -> bool {
+        INSTALLED.get().is_some()
+}
+
+#[unsafe(no_mangle)]
 extern "C" fn JyutpingMemoryTransferEnabled() -> bool {
-        INSTALLED.get().is_some() && JyutpingMemoryEnabled()
+        JyutpingIsInstalled() && JyutpingMemoryEnabled()
 }
 
 #[unsafe(no_mangle)]
@@ -331,6 +339,7 @@ unsafe extern "C" fn JyutpingSuggestCandidates(
         trigger_key: u32,
         standard: u32,
         form: u32,
+        use_memory: bool,
         candidates: *mut EngineCandidate,
         limit: u32,
         candidate_count: *mut u32,
@@ -339,9 +348,10 @@ unsafe extern "C" fn JyutpingSuggestCandidates(
 ) -> u32 {
         let input = unsafe { slice::from_raw_parts(input, count as usize) };
         let Ok(input) = std::str::from_utf8(input) else { return 2 };
-        let (results, generation) = match query_candidates(input, mode, trigger_key, standard, form) {
+        let (results, generation) = match query_candidates(input, mode, trigger_key, standard, form, use_memory) {
                 Ok(results) => results,
                 Err(error) if error.kind() == io::ErrorKind::InvalidInput => return 2,
+                Err(error) if error.kind() == io::ErrorKind::Unsupported => return 9,
                 Err(_) => return 5,
         };
         if results.is_empty() {

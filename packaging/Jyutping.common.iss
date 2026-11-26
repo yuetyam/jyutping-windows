@@ -45,7 +45,6 @@ RestartApplications=no
 SetupMutex=Jyutping.Install
 
 [Files]
-#ifdef BackendPreview
 Source: "{#StageRoot}\JyutpingServer.exe"; DestDir: "{app}"; Flags: ignoreversion restartreplace
 Source: "{#StageRoot}\Settings\*"; DestDir: "{app}\Settings"; Flags: ignoreversion restartreplace recursesubdirs createallsubdirs
 Source: "{#StageRoot}\CRT\*.dll"; DestDir: "{app}"; Flags: ignoreversion restartreplace
@@ -53,7 +52,6 @@ Source: "{#StageRoot}\CRT\*.dll"; DestDir: "{app}\Settings"; Flags: ignoreversio
 Source: "{#StageRoot}\CRT\*.dll"; DestDir: "{app}\Updater"; Flags: ignoreversion restartreplace
 #if PackageArchitecture == "x64"
 Source: "{#StageRoot}\CRT-x86\*.dll"; DestDir: "{autopf32}\Jyutping"; Flags: ignoreversion restartreplace
-#endif
 #endif
 Source: "{#StageRoot}\Updater\JyutpingUpdater.exe"; DestDir: "{app}\Updater"; Flags: ignoreversion restartreplace
 Source: "{#StageRoot}\Updater\WinSparkle.dll"; DestDir: "{app}\Updater"; Flags: ignoreversion restartreplace
@@ -63,7 +61,6 @@ Source: "{#StageRoot}\Updater\AUTHORS"; DestDir: "{app}\Updater"; Flags: ignorev
 
 [Registry]
 Root: HKLM64; Subkey: "Software\Jyutping"; ValueType: string; ValueName: "InstallPath"; ValueData: "{app}"; Flags: uninsdeletevalue uninsdeletekeyifempty
-#ifdef BackendPreview
 Root: HKLM64; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "JyutpingServer"; ValueData: """{app}\JyutpingServer.exe"" --installed"; Flags: uninsdeletevalue
 
 [Icons]
@@ -71,7 +68,6 @@ Name: "{commonprograms}\{cm:SettingsShortcut}"; Filename: "{app}\Settings\Jyutpi
 
 [Run]
 Filename: "{app}\JyutpingServer.exe"; Parameters: "--installed"; Flags: nowait runasoriginaluser
-#endif
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
@@ -109,7 +105,6 @@ begin
     end;
 end;
 
-#ifdef BackendPreview
 procedure StopCurrentBackend();
 var
     ResultCode: Integer;
@@ -130,20 +125,11 @@ begin
     if not Result then
         MsgBox(CustomMessage('FilesInUse'), mbError, MB_OK);
 end;
-#endif
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
     { Check before unregistering or copying anything. Never force-close IME host applications. }
     Result := '';
-    #ifdef BackendPreview
-    StopCurrentBackend();
-    if not CanReplaceRuntimeFile(ExpandConstant('{app}\JyutpingServer.exe')) or
-       not CanReplaceRuntimeFile(ExpandConstant('{app}\Settings\JyutpingSettings.exe')) then begin
-        Result := CustomMessage('FilesInUse');
-        exit;
-    end;
-    #endif
     if not CanReplaceRuntimeFile(ExpandConstant('{app}\Jyutping.dll')) or
        not CanReplaceRuntimeFile(ExpandConstant('{app}\ime.sqlite3')) or
        not CanReplaceRuntimeFile(ExpandConstant('{app}\Updater\JyutpingUpdater.exe')) or
@@ -154,6 +140,15 @@ begin
        not CanReplaceRuntimeFile(ExpandConstant('{autopf32}\Jyutping\ime.sqlite3')) then
         Result := CustomMessage('FilesInUse');
     #endif
+    if Result <> '' then
+        exit;
+    if not CanReplaceRuntimeFile(ExpandConstant('{app}\Settings\JyutpingSettings.exe')) then begin
+        Result := CustomMessage('FilesInUse');
+        exit;
+    end;
+    StopCurrentBackend();
+    if not CanReplaceRuntimeFile(ExpandConstant('{app}\JyutpingServer.exe')) then
+        Result := CustomMessage('FilesInUse');
 end;
 
 function RegistrationActionName(RegisterDll: Boolean): string;

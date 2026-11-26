@@ -53,20 +53,7 @@ impl Segmenter {
 
         pub(crate) fn split(&self, letters: impl Iterator<Item = u8>) -> Vec<Scheme<'_>> {
                 let letters: Vec<_> = letters.collect();
-                let mut edges = Vec::with_capacity(letters.len() + 1);
-                for start in 0..letters.len() {
-                        let mut code = 0;
-                        let end = (start + MAX_SYLLABLE_KEYS).min(letters.len());
-                        let mut matches = Vec::new();
-                        for (offset, &letter) in letters[start..end].iter().enumerate() {
-                                code = code * 100 + letter_code(letter);
-                                if let Some(syllable) = self.lookup(code) {
-                                        matches.push((syllable, start + offset + 1));
-                                }
-                        }
-                        edges.push(matches);
-                }
-                edges.push(Vec::new());
+                let edges = self.split_edges(&letters);
 
                 let mut nodes: Vec<_> = edges[0].iter().map(|&(syllable, end)| (syllable, end, None)).collect();
                 let mut nodes_by_end = vec![Vec::new(); edges.len()];
@@ -92,6 +79,39 @@ impl Segmenter {
                                 scheme
                         })
                         .collect()
+        }
+
+        pub(crate) fn has_bounded_splits(&self, letters: impl Iterator<Item = u8>) -> bool {
+                const MAX_SCHEMES: usize = 512;
+                let letters: Vec<_> = letters.collect();
+                let edges = self.split_edges(&letters);
+                let mut counts = vec![0; edges.len()];
+                // The engine also segments suffixes during compound lookup.
+                for start in (0..letters.len()).rev() {
+                        counts[start] = edges[start].iter().map(|&(_, end)| 1 + counts[end]).sum();
+                        if counts[start] > MAX_SCHEMES {
+                                return false;
+                        }
+                }
+                true
+        }
+
+        fn split_edges(&self, letters: &[u8]) -> Vec<Vec<(Syllable<'_>, usize)>> {
+                let mut edges = Vec::with_capacity(letters.len() + 1);
+                for start in 0..letters.len() {
+                        let mut code = 0;
+                        let end = (start + MAX_SYLLABLE_KEYS).min(letters.len());
+                        let mut matches = Vec::new();
+                        for (offset, &letter) in letters[start..end].iter().enumerate() {
+                                code = code * 100 + letter_code(letter);
+                                if let Some(syllable) = self.lookup(code) {
+                                        matches.push((syllable, start + offset + 1));
+                                }
+                        }
+                        edges.push(matches);
+                }
+                edges.push(Vec::new());
+                edges
         }
 }
 

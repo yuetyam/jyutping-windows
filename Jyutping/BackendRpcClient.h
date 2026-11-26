@@ -64,7 +64,7 @@ struct BackendSettingsSnapshot
 class BackendRpcClient
 {
 public:
-    static constexpr size_t MaxInputEvents = 12;
+    static constexpr size_t MaxInputEvents = 64;
     static constexpr uint32_t MaxCandidates = 16;
 
     BackendRpcClient() = default;
@@ -74,6 +74,9 @@ public:
     DWORD Suggest(std::wstring_view spelling, uint64_t context, uint64_t generation, uint64_t revision, BackendRpcCandidate& candidate);
     DWORD SuggestCandidates(std::wstring_view input, BackendLookupMode mode, uint32_t standard, uint32_t form, uint32_t limit,
         uint64_t context, uint64_t generation, uint64_t revision, BackendEngineReply& result, wchar_t trigger = 0);
+    DWORD SuggestSnapshot(std::wstring_view input, BackendLookupMode mode, uint32_t standard, uint32_t form,
+        uint64_t generation, uint64_t revision, BackendEngineReply& result, wchar_t trigger);
+    DWORD OpenSettings(DWORD& processId);
     DWORD MutateMemory(BackendMemoryOperation operation, std::wstring_view text, std::wstring_view romanization,
         uint64_t context, uint64_t generation, uint64_t revision, const std::array<unsigned char, 16>& expectedInstance, uint64_t memoryGeneration);
     bool HasSettings() const;

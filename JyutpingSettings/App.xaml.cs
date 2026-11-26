@@ -21,6 +21,7 @@ public partial class App : Application
         var instance = AppInstance.FindOrRegisterForKey("Jyutping.Settings");
         if (!instance.IsCurrent)
         {
+            AllowSetForegroundWindow(instance.ProcessId);
             Task.Run(async () => await instance.RedirectActivationToAsync(activation)).GetAwaiter().GetResult();
             return;
         }
@@ -49,4 +50,7 @@ public partial class App : Application
 
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     private static extern bool SetForegroundWindow(nint window);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool AllowSetForegroundWindow(uint processId);
 }

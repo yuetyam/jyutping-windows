@@ -1,6 +1,6 @@
 # Jyutping local RPC protocol
 
-`JyutpingRpc.idl` defines the interface for the experimental standalone server. MIDL generates the client and server stubs. Windows RPC encodes the fixed-width fields using NDR, so pointer width, native structure padding, and `wchar_t` size are independent of the wire contract.
+`JyutpingRpc.idl` defines the interface for the standalone server. MIDL generates the client and server stubs. Windows RPC encodes the fixed-width fields using NDR, so pointer width, native structure padding, and `wchar_t` size are independent of the wire contract.
 
 ## Negotiation and request identity
 
@@ -19,7 +19,7 @@ Version 1 accepts one to nine lowercase ASCII key events in a fixed-size array w
 
 `characterStandard` uses the Windows engine values 1 through 9 or 51. `romanizationForm` uses 1 for full, 2 for toneless, and 3 for hidden. Each result contains its type, consumed query key count, display text, display comment, reading mark, original text, and original romanization. Text lengths count UTF-8 bytes. The TSF client accounts for the local reverse trigger separately when consuming input.
 
-`resultLimit` requests the first 1 to 16 candidates in engine order. `hasMore` reports remaining candidates. The opt-in TSF client displays the returned prefix. An empty or failed result carries zero candidates. Paging and work cancellation are follow-up protocol operations.
+`resultLimit` requests the first 1 to 16 candidates in engine order. `hasMore` reports remaining candidates. A listener advertising `JyutpingCandidateSnapshots` also supports `SuggestSnapshot` with up to 64 input keys and 512 ordered candidates from one lookup. TSF pages through the resulting list locally. It uses the in-process list if the listener reports overflow or if an older listener cannot provide a complete list. An empty or failed result carries zero candidates. Excessively ambiguous Jyutping and Pinyin requests return `JyutpingLookupTooComplex` and leave the composition available for raw commit.
 
 ## Input memory
 
@@ -35,6 +35,6 @@ The shared registry key carries durable changes from older clients. The preview 
 
 ## Endpoint and access
 
-The endpoint uses `ncalrpc`, the Windows session number, and the logon SID. The listener grants access to the logon SID and can grant access to one named AppContainer during compatibility testing. Each authenticated call is checked against the server's user SID, logon SID, and session. The client requests local RPC authentication against its user SID. The endpoint reservation allows one listener per logon. The listener registers a 1 KiB call-size limit and configures RPC for four concurrent calls.
+The endpoint uses `ncalrpc`, the Windows session number, and the logon SID. Installed mode grants the two Windows application-package groups access through the endpoint ACL. Development listeners can grant access to one named AppContainer for compatibility testing. Each authenticated call is checked against the server's user SID, logon SID, and session. The client requests local RPC authentication against its user SID. The endpoint reservation allows one listener per logon. The listener registers a 1 KiB request-size limit and configures RPC for four concurrent calls.
 
-The AppContainer grant is a development option. Deployment still needs an authorization policy and activation path that cover the supported hosts.
+AppContainer and low-integrity callers receive bundled dictionary results and can read preferences. User input memory and preference writes require a desktop caller. The installed listener advertises `JyutpingSettingsActivation` and can launch the adjacent Settings app for same-logon callers. The activation request carries no path or arguments.

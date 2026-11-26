@@ -9,16 +9,16 @@ Run these commands from the repository root using an ARM64-targeting Visual Stud
 ```powershell
 cargo test --locked --offline --manifest-path backend/Cargo.toml --workspace
 cargo build --locked --offline --manifest-path backend/Cargo.toml
-msbuild Jyutping.sln /p:Configuration=Debug /p:Platform=ARM64 /p:EnableIpcProbe=true /p:IpcProbeTransport=BackendRpc /p:EnableIpcTypingProbe=true /m
+msbuild Jyutping.sln /p:Configuration=Debug /p:Platform=ARM64 /m
 $dictionary = (Resolve-Path Jyutping/Resources/ime.sqlite3).Path
 & backend/target/debug/JyutpingServer.exe $dictionary
 ```
 
 Run the listener in the client's logon session. Pass a package family name after the dictionary path to include an AppContainer in the test ACL. Ctrl+C or Ctrl+Break requests shutdown when running in a console.
 
-The opt-in DLL attempts recovery from a missing listener on its worker, subject to a five-second launch backoff per client. A normal-privilege unpackaged host can start `JyutpingServer.exe --installed` from the native installer path in the 64-bit view of `HKLM\Software\Jyutping\InstallPath`. Installed mode loads the dictionary beside the server and opens the user's preferences and input memory. The development smoke test used a staged server and a process-local registry mapping.
+The DLL attempts recovery from a missing listener on its worker, subject to a five-second launch backoff per client. A normal-privilege unpackaged host can start `JyutpingServer.exe --installed` from the native installer path in the 64-bit view of `HKLM\Software\Jyutping\InstallPath`. Installed mode loads the dictionary beside the server and opens the user's preferences and input memory.
 
-The opt-in Debug ARM64 DLL uses version 2 to fetch at most 16 normal or reverse candidates during composition. It sends up to 12 query keys and the active character standard. It uses the in-process engine for inputs outside that range and while the backend is unavailable at the start of a revision. During a pending request, Space or a candidate number can defer one selection until the reply or the existing 300 ms deadline. Stroke digits continue to enter strokes. Once candidates are visible, the TSF list handles navigation and selection. Selection uses a raw commit when it completes without a candidate.
+The DLL uses the candidate snapshot capability when available and the TSF list handles navigation and selection. The in-process engine covers inputs beyond the snapshot limits and compositions started while the backend is unavailable. During a pending request, Space or a candidate number can defer one selection until the reply or the 300 ms deadline. Stroke digits continue to enter strokes. Selection uses a raw commit when it completes without a candidate.
 
 Pass `--memory <path>` to enable the input-memory capability with that database. The DLL queues learning and forgetting for server candidates when the capability is advertised. The worker uses the original lexicon, preserves the queue order within a client, and sends each queued write once. Learning is optional for a typing session and the worker logs failed writes by status code.
 

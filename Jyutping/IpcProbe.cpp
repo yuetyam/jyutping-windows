@@ -624,9 +624,16 @@ void CALLBACK IpcProbe::Run(PTP_CALLBACK_INSTANCE instance, void* context)
         if (hasQuery)
         {
             reply.stage = L"backend RPC";
-            reply.error = work->state->client.SuggestCandidates(typingQuery ? std::wstring_view(work->spell) : L"hoenggong",
-                typingQuery ? work->mode : BackendLookupMode::Normal, typingQuery ? work->characterStandard : 1, 1, BackendRpcClient::MaxCandidates,
-                1, work->generation, work->revision, reply.suggestions, typingQuery ? work->trigger : 0);
+            if (typingQuery)
+            {
+                reply.error = work->state->client.SuggestSnapshot(work->spell, work->mode, work->characterStandard, 1,
+                    work->generation, work->revision, reply.suggestions, work->trigger);
+            }
+            else
+            {
+                reply.error = work->state->client.SuggestCandidates(L"hoenggong", BackendLookupMode::Normal, 1, 1, 1,
+                    1, work->generation, work->revision, reply.suggestions);
+            }
             reply.candidate = !reply.suggestions.candidates.empty();
             if (reply.error == RPC_S_SERVER_UNAVAILABLE && Clock::now() >= work->state->nextLaunch)
             {
@@ -703,8 +710,9 @@ void IpcProbe::OnResult()
 #ifdef JYUTPING_RPC_PROBE
     if (result && result->hasQuery)
     {
-        _hasListener = result->reply.error == ERROR_SUCCESS;
 #ifdef JYUTPING_BACKEND_RPC
+        _hasListener = result->reply.error == ERROR_SUCCESS || result->reply.error == ERROR_READ_FAULT ||
+            result->reply.error == ERROR_INVALID_PARAMETER || result->reply.error == ERROR_BUFFER_OVERFLOW;
         if (_healthTimer)
         {
             KillTimer(_window, _healthTimer);
@@ -714,12 +722,13 @@ void IpcProbe::OnResult()
         {
             _healthDelayMs = InitialHealthDelayMs;
         }
-        else if (result->reply.error == RPC_S_SERVER_UNAVAILABLE || result->reply.error == RPC_S_CALL_FAILED ||
-            result->reply.error == RPC_S_CALL_FAILED_DNE || result->reply.error == ERROR_RETRY)
+        else
         {
             _healthTimer = SetTimer(_window, HealthTimerId, _healthDelayMs, nullptr);
             _healthDelayMs = (std::min)(_healthDelayMs * 2, MaxHealthDelayMs);
         }
+#else
+        _hasListener = result->reply.error == ERROR_SUCCESS;
 #endif
     }
 #endif
@@ -754,9 +763,13 @@ void IpcProbe::OnResult()
     {
         if (_selectionTimer && Clock::now() >= _selectionDeadline)
         {
-            result->reply.suggestions.candidates.clear();
+            result->reply.suggestions = {};
         }
 #ifdef JYUTPING_BACKEND_RPC
+        else if (result->reply.error == ERROR_READ_FAULT || result->reply.error == ERROR_INVALID_PARAMETER)
+        {
+            result->reply.suggestions.hasMore = true;
+        }
         _memoryEnabled = result->reply.suggestions.memoryEnabled && result->reply.suggestions.memoryGeneration != 0;
         _memoryInstance = result->reply.suggestions.instance;
         _memoryGeneration = result->reply.suggestions.memoryGeneration;

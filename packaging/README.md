@@ -4,11 +4,11 @@ The language-bar settings menu launches the native `JyutpingUpdater.exe` from `P
 
 ## Build and staging
 
-`version.txt` supplies the default product version. `Version.targets` generates matching version definitions for both C++ projects. Packaging passes `-AppVersion` through to MSBuild and validates every product binary, including when using `-SkipBuild`.
+`version.txt` supplies the default product version. Build from a Visual Studio 2026 Developer PowerShell with .NET 10, the x64 and ARM64 Windows MSVC Rust targets, and the generated IME dictionary. Packaging applies the version across the product binaries and checks their architecture, version metadata, and required Settings resources before compiling the installers.
 
 ```powershell
 pwsh -File packaging\Build-Installers.ps1
-pwsh -File packaging\Build-Installers.ps1 -AppVersion 0.12.0
+pwsh -File packaging\Build-Installers.ps1 -AppVersion 0.13.0
 ```
 
 The solution maps x64 to the x64 helper, and ARM64/ARM64EC to the native ARM64 helper. Win32 builds compile the IME without a separate x86 helper. Packaging retains the existing x64+x86 IME and ARM64X IME layouts, adds one native helper per package, and installs WinSparkle's complete bundled notices.
@@ -19,19 +19,11 @@ The installer records its native location in the 64-bit view of `HKLM\Software\J
 
 The updater uses `HKCU\Software\Jyutping\WinSparkle` for its preferences. Input settings and input memory are separate. The helper is unique per user/session; repeat invocations activate its current dialog without restarting the network request.
 
-## Client-server preview
+## Backend and Settings
 
-Build either preview package from a Visual Studio 2026 Developer PowerShell with the .NET 10 SDK or later and both Windows MSVC Rust targets installed.
+Both installers include a native Rust backend, a self-contained WinUI 3 Settings app, the architecture-matched app-local Visual C++ runtime, and the bundled notices. Find the installers and checksums in `packaging/output`. The script accepts `-SignToolCommand` for Authenticode signing the staged product binaries and installers.
 
-```powershell
-pwsh -File packaging/Build-Installers.ps1 -BackendPreview
-```
-
-This builds native ARM64 and x64 servers and self-contained C# WinUI 3 settings payloads with Windows App SDK 1.8 and .NET 10. The installer includes their license notices and the architecture-matched app-local Visual C++ 2026 runtime from the installed Visual Studio toolchain. Both preview installers and checksums are under `packaging/output/BackendPreview`. The script can sign the staged server and settings binaries using the same `-SignToolCommand` as the other product binaries.
-
-The preview registers the backend to run as the signed-in user and adds a Start menu shortcut for Jyutping Settings. Upgrades and uninstall signal the current session's backend to drain RPC and exit. The existing file-in-use checks can defer an upgrade while another session or a host holds a file. Uninstall preserves persisted preferences and learned words. Preview builds use separate DLL output directories.
-
-The preview needs installed-product checks for sign-in, clean-machine runtime loading, multiple logon sessions, minimum supported Windows versions, upgrades with old clients, and uninstall.
+Windows starts the backend at user sign-in. Open Settings from the Start menu or **More Settings** in the IME language bar. Upgrades and uninstall ask the current session's backend to finish outstanding requests and exit. If another session or a host still holds a required file, switch input methods, close Settings, or sign out of the affected sessions before retrying. Uninstall preserves durable preferences and learned words.
 
 ## Upgrading while files are in use
 
@@ -55,7 +47,7 @@ Alternatively, sign final Windows installer files in the existing Mac release en
 pwsh -File packaging\New-WindowsAppcast.ps1 -X64Signature '<base64 signature>' -Arm64Signature '<base64 signature>' -ReleaseNotes 'Release notes for this version.'
 ```
 
-By default, generation includes only the current release's x64 and ARM64 items. Pass `-PreviousAppcast <path>` only when earlier signed release items need to be retained. Generation verifies both final installers against the embedded production public key, checks version and architecture metadata, and writes `packaging\output\windows.xml` with correct lengths and HTTPS URLs. A failed validation leaves the previous output untouched. Rebuilding installers invalidates their old signatures and removes the generated output feed.
+By default, generation includes only the current release's x64 and ARM64 items. Pass `-PreviousAppcast <path>` only when earlier signed release items need to be retained. Generation verifies both final installers against the embedded production public key, checks version and architecture metadata, and writes `packaging\output\windows.xml` with correct lengths and HTTPS URLs. Regenerate the feed from the final installer bytes before archiving or uploading a release.
 
 Upload installers under `https://dl.jyutping.app/jyutping-windows/<version>/` first, verify the downloaded bytes, then copy the generated feed to the website repository's root `windows.xml` and publish through its usual process. Coordinate the four localized Windows download pages, checksums, release notes, and sitemap dates. Feed publication is a release operation; ordinary development builds do not publish files or require a signing key.
 

@@ -11,11 +11,15 @@ interface JyutpingRpc
     const unsigned long JyutpingInputMemory = 4;
     const unsigned long JyutpingSettings = 8;
     const unsigned long JyutpingMemoryTransfer = 16;
+    const unsigned long JyutpingCandidateSnapshots = 32;
+    const unsigned long JyutpingSettingsActivation = 64;
     const unsigned long JyutpingSettingCount = 8;
     const unsigned long JyutpingSpellingCapacity = 9;
     const unsigned long JyutpingCandidateCapacity = 256;
     const unsigned long JyutpingEngineInputCapacity = 12;
     const unsigned long JyutpingEngineResultCapacity = 16;
+    const unsigned long JyutpingSnapshotInputCapacity = 64;
+    const unsigned long JyutpingSnapshotResultCapacity = 512;
 
     const unsigned long JyutpingNormal = 0;
     const unsigned long JyutpingPinyin = 1;
@@ -36,6 +40,7 @@ interface JyutpingRpc
     const unsigned long JyutpingCapabilityUnavailable = 6;
     const unsigned long JyutpingNotModified = 7;
     const unsigned long JyutpingStaleMemory = 8;
+    const unsigned long JyutpingLookupTooComplex = 9;
     const unsigned long JyutpingRemember = 1;
     const unsigned long JyutpingForget = 2;
     const unsigned long JyutpingClearMemory = 3;
@@ -163,10 +168,33 @@ interface JyutpingRpc
         unsigned long values[JyutpingSettingCount];
     } JyutpingSettingsReply;
 
+    typedef struct JyutpingSnapshotRequest
+    {
+        JyutpingRequestIdentity identity;
+        unsigned long mode;
+        unsigned long triggerKey;
+        unsigned long characterStandard;
+        unsigned long romanizationForm;
+        unsigned long inputCount;
+        byte input[JyutpingSnapshotInputCapacity];
+    } JyutpingSnapshotRequest;
+
+    typedef struct JyutpingSnapshotReply
+    {
+        unsigned long status;
+        JyutpingRequestIdentity identity;
+        unsigned hyper memoryGeneration;
+        unsigned long hasMore;
+    } JyutpingSnapshotReply;
+
     void Hello([in] handle_t binding, [in] const JyutpingHelloRequest* request, [out] JyutpingHelloReply* reply);
     void Suggest([in] handle_t binding, [in] const JyutpingSuggestRequest* request, [out] JyutpingSuggestReply* reply);
     void SuggestCandidates([in] handle_t binding, [in] const JyutpingEngineRequest* request, [out] JyutpingEngineReply* reply);
     void MutateMemory([in] handle_t binding, [in] const JyutpingMemoryRequest* request, [out] JyutpingMemoryReply* reply);
     void GetSettings([in] handle_t binding, [in] const JyutpingSettingsRequest* request, [out] JyutpingSettingsReply* reply);
     void SetSetting([in] handle_t binding, [in] const JyutpingSetSettingRequest* request, [out] JyutpingSettingsReply* reply);
+    void SuggestSnapshot([in] handle_t binding, [in] const JyutpingSnapshotRequest* request, [out] JyutpingSnapshotReply* reply,
+        [out] unsigned long* candidateCount,
+        [out, size_is(JyutpingSnapshotResultCapacity), length_is(*candidateCount)] JyutpingEngineCandidate candidates[]);
+    unsigned long OpenSettings([in] handle_t binding, [in] const JyutpingRequestIdentity* identity, [out] unsigned long* processId);
 }

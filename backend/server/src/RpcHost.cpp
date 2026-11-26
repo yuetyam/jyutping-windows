@@ -5,6 +5,7 @@
 #include <Userenv.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -13,8 +14,9 @@
 extern "C" int32_t JyutpingSuggestExact(const unsigned char* spelling, uint32_t inputCount, unsigned char* text,
     unsigned char* romanization, uint32_t capacity, uint32_t* textLength, uint32_t* romanizationLength);
 extern "C" uint32_t JyutpingSuggestCandidates(const unsigned char* input, uint32_t count, uint32_t mode, uint32_t triggerKey, uint32_t standard,
-    uint32_t form, JyutpingEngineCandidate* candidates, uint32_t limit, uint32_t* candidateCount, uint32_t* hasMore, uint64_t* memoryGeneration);
+    uint32_t form, bool useMemory, JyutpingEngineCandidate* candidates, uint32_t limit, uint32_t* candidateCount, uint32_t* hasMore, uint64_t* memoryGeneration);
 extern "C" bool JyutpingMemoryEnabled();
+extern "C" bool JyutpingIsInstalled();
 extern "C" bool JyutpingMemoryTransferEnabled();
 extern "C" uint32_t JyutpingMutateMemory(uint32_t operation, uint64_t generation, const unsigned char* text, uint32_t textLength,
     const unsigned char* romanization, uint32_t romanizationLength);
@@ -32,6 +34,7 @@ constexpr unsigned int MaxRpcBytes = 1024;
 JyutpingRpcLocal::Identity serverIdentity;
 unsigned char instance[16];
 HANDLE shutdownEvent = nullptr;
+std::atomic<ULONGLONG> nextSettingsLaunch{0};
 
 std::wstring StopEventName(const std::wstring& endpoint)
 {
@@ -63,20 +66,44 @@ int RPC_ENTRY DenyRemoteManagement(RPC_BINDING_HANDLE, unsigned long, RPC_STATUS
     return FALSE;
 }
 
-RPC_STATUS RPC_ENTRY Authorize(RPC_IF_HANDLE, void* context)
+std::unique_ptr<void, decltype(&CloseHandle)> CallerToken(RPC_BINDING_HANDLE binding)
 {
-    const auto status = RpcImpersonateClient(context);
-    if (status != RPC_S_OK)
+    if (RpcImpersonateClient(binding) != RPC_S_OK)
     {
-        return RPC_S_ACCESS_DENIED;
+        return {nullptr, CloseHandle};
     }
 
     HANDLE rawToken = nullptr;
-    const BOOL haveToken = OpenThreadToken(GetCurrentThread(), TOKEN_QUERY, TRUE, &rawToken);
-    const auto reverted = RpcRevertToSelfEx(context);
+    OpenThreadToken(GetCurrentThread(), TOKEN_QUERY, TRUE, &rawToken);
     std::unique_ptr<void, decltype(&CloseHandle)> token(rawToken, CloseHandle);
+    if (RpcRevertToSelfEx(binding) != RPC_S_OK)
+    {
+        return {nullptr, CloseHandle};
+    }
+    return token;
+}
+
+bool IsDesktopCaller(RPC_BINDING_HANDLE binding)
+{
+    const auto token = CallerToken(binding);
+    alignas(TOKEN_APPCONTAINER_INFORMATION) BYTE package[sizeof(TOKEN_APPCONTAINER_INFORMATION) + SECURITY_MAX_SID_SIZE];
+    alignas(TOKEN_MANDATORY_LABEL) BYTE integrity[sizeof(TOKEN_MANDATORY_LABEL) + SECURITY_MAX_SID_SIZE];
+    DWORD size = 0;
+    if (!token || !GetTokenInformation(token.get(), TokenAppContainerSid, package, sizeof(package), &size) ||
+        reinterpret_cast<TOKEN_APPCONTAINER_INFORMATION*>(package)->TokenAppContainer ||
+        !GetTokenInformation(token.get(), TokenIntegrityLevel, integrity, sizeof(integrity), &size))
+    {
+        return false;
+    }
+    const auto sid = reinterpret_cast<TOKEN_MANDATORY_LABEL*>(integrity)->Label.Sid;
+    return *GetSidSubAuthority(sid, *GetSidSubAuthorityCount(sid) - 1) >= SECURITY_MANDATORY_MEDIUM_RID;
+}
+
+RPC_STATUS RPC_ENTRY Authorize(RPC_IF_HANDLE, void* context)
+{
+    const auto token = CallerToken(context);
     JyutpingRpcLocal::Identity caller;
-    if (!haveToken || reverted != RPC_S_OK || caller.Read(token.get()) != ERROR_SUCCESS ||
+    if (!token || caller.Read(token.get()) != ERROR_SUCCESS ||
         caller.session != serverIdentity.session || !EqualSid(caller.UserSid(), serverIdentity.UserSid()) ||
         !EqualSid(caller.LogonSid(), serverIdentity.LogonSid()))
     {
@@ -116,6 +143,12 @@ DWORD Serve(const wchar_t* appContainer)
             return status;
         }
         security += L"(A;;GA;;;" + packageSid + L")S:(ML;;NW;;;LW)";
+    }
+    else if (JyutpingIsInstalled())
+    {
+        // The logon SID grants the normal access check. The package SIDs grant the
+        // restricted-token check. Authorize still checks every caller's identity.
+        security += L"(A;;GA;;;AC)(A;;GA;;;S-1-15-2-2)S:(ML;;NW;;;LW)";
     }
 
     PSECURITY_DESCRIPTOR rawDescriptor = nullptr;
@@ -188,7 +221,7 @@ DWORD Serve(const wchar_t* appContainer)
 extern "C" void* __RPC_USER midl_user_allocate(size_t size) { return malloc(size); }
 extern "C" void __RPC_USER midl_user_free(void* memory) { free(memory); }
 
-extern "C" void Server_Hello(handle_t, const JyutpingHelloRequest* request, JyutpingHelloReply* reply)
+extern "C" void Server_Hello(handle_t binding, const JyutpingHelloRequest* request, JyutpingHelloReply* reply)
 {
     *reply = {};
     if (!request->minimumVersion || request->minimumVersion > request->maximumVersion)
@@ -202,8 +235,13 @@ extern "C" void Server_Hello(handle_t, const JyutpingHelloRequest* request, Jyut
         return;
     }
     reply->version = (std::min)(request->maximumVersion, static_cast<unsigned long>(JyutpingEngineProtocolVersion));
-    reply->capabilities = reply->version == JyutpingEngineProtocolVersion ? JyutpingExactSpell | JyutpingEngineCandidates : JyutpingExactSpell;
-    if (reply->version == JyutpingEngineProtocolVersion && JyutpingMemoryEnabled())
+    reply->capabilities = reply->version == JyutpingEngineProtocolVersion ?
+        JyutpingExactSpell | JyutpingEngineCandidates | JyutpingCandidateSnapshots : JyutpingExactSpell;
+    if (reply->version == JyutpingEngineProtocolVersion && JyutpingIsInstalled())
+    {
+        reply->capabilities |= JyutpingSettingsActivation;
+    }
+    if (reply->version == JyutpingEngineProtocolVersion && JyutpingMemoryEnabled() && IsDesktopCaller(binding))
     {
         reply->capabilities |= JyutpingInputMemory;
         if (JyutpingMemoryTransferEnabled())
@@ -255,7 +293,7 @@ extern "C" void Server_Suggest(handle_t, const JyutpingSuggestRequest* request, 
     reply->romanizationLength = romanizationLength;
 }
 
-extern "C" void Server_SuggestCandidates(handle_t, const JyutpingEngineRequest* request, JyutpingEngineReply* reply)
+extern "C" void Server_SuggestCandidates(handle_t binding, const JyutpingEngineRequest* request, JyutpingEngineReply* reply)
 {
     *reply = {};
     reply->identity = request->identity;
@@ -281,7 +319,8 @@ extern "C" void Server_SuggestCandidates(handle_t, const JyutpingEngineRequest* 
     uint32_t hasMore = 0;
     uint64_t memoryGeneration = 0;
     reply->status = JyutpingSuggestCandidates(request->input, request->inputCount, request->mode, request->triggerKey, request->characterStandard,
-        request->romanizationForm, reply->candidates, request->resultLimit, &candidateCount, &hasMore, &memoryGeneration);
+        request->romanizationForm, JyutpingMemoryEnabled() && IsDesktopCaller(binding), reply->candidates, request->resultLimit,
+        &candidateCount, &hasMore, &memoryGeneration);
     if (reply->status == JyutpingOk)
     {
         reply->candidateCount = candidateCount;
@@ -291,6 +330,82 @@ extern "C" void Server_SuggestCandidates(handle_t, const JyutpingEngineRequest* 
     else
     {
         ZeroMemory(reply->candidates, sizeof(reply->candidates));
+    }
+}
+
+extern "C" void Server_SuggestSnapshot(handle_t binding, const JyutpingSnapshotRequest* request, JyutpingSnapshotReply* reply,
+    unsigned long* count, JyutpingEngineCandidate candidates[])
+{
+    *reply = {};
+    *count = 0;
+    reply->identity = request->identity;
+    reply->status = ValidateIdentity(request->identity);
+    if (reply->status != JyutpingOk)
+    {
+        return;
+    }
+    if (!request->inputCount || request->inputCount > JyutpingSnapshotInputCapacity ||
+        std::any_of(request->input + request->inputCount, std::end(request->input), [](unsigned char byte) { return byte != 0; }))
+    {
+        reply->status = JyutpingInvalidRequest;
+        return;
+    }
+
+    // Rust receives initialized storage. NDR sends only the returned prefix.
+    ZeroMemory(candidates, sizeof(*candidates) * JyutpingSnapshotResultCapacity);
+    uint32_t candidateCount = 0;
+    uint32_t hasMore = 0;
+    uint64_t memoryGeneration = 0;
+    reply->status = JyutpingSuggestCandidates(request->input, request->inputCount, request->mode, request->triggerKey, request->characterStandard,
+        request->romanizationForm, JyutpingMemoryEnabled() && IsDesktopCaller(binding), candidates, JyutpingSnapshotResultCapacity,
+        &candidateCount, &hasMore, &memoryGeneration);
+    if (reply->status == JyutpingOk)
+    {
+        *count = candidateCount;
+        reply->hasMore = hasMore;
+        reply->memoryGeneration = memoryGeneration;
+    }
+}
+
+extern "C" unsigned long Server_OpenSettings(handle_t, const JyutpingRequestIdentity* identity, unsigned long* processId)
+{
+    *processId = 0;
+    if (ValidateIdentity(*identity) != JyutpingOk || !JyutpingIsInstalled())
+    {
+        return ERROR_ACCESS_DENIED;
+    }
+    const auto now = GetTickCount64();
+    auto next = nextSettingsLaunch.load();
+    if (now < next || !nextSettingsLaunch.compare_exchange_strong(next, now + 1000))
+    {
+        return ERROR_RETRY;
+    }
+    try
+    {
+        std::wstring path(32768, L'\0');
+        const DWORD length = GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size()));
+        if (!length || length == path.size())
+        {
+            return GetLastError();
+        }
+        path.resize(length);
+        const auto directory = path.substr(0, path.find_last_of(L'\\')) + L"\\Settings";
+        const auto executable = directory + L"\\JyutpingSettings.exe";
+        STARTUPINFOW startup{};
+        startup.cb = sizeof(startup);
+        PROCESS_INFORMATION process{};
+        if (!CreateProcessW(executable.c_str(), nullptr, nullptr, nullptr, FALSE, 0, nullptr, directory.c_str(), &startup, &process))
+        {
+            return GetLastError();
+        }
+        *processId = process.dwProcessId;
+        CloseHandle(process.hThread);
+        CloseHandle(process.hProcess);
+        return ERROR_SUCCESS;
+    }
+    catch (const std::bad_alloc&)
+    {
+        return ERROR_NOT_ENOUGH_MEMORY;
     }
 }
 
@@ -337,10 +452,15 @@ extern "C" uint32_t StopJyutpingRpcServer()
     }
 }
 
-extern "C" void Server_MutateMemory(handle_t, const JyutpingMemoryRequest* request, JyutpingMemoryReply* reply)
+extern "C" void Server_MutateMemory(handle_t binding, const JyutpingMemoryRequest* request, JyutpingMemoryReply* reply)
 {
     *reply = {};
     reply->identity = request->identity;
+    if (!IsDesktopCaller(binding))
+    {
+        reply->status = JyutpingCapabilityUnavailable;
+        return;
+    }
     if (request->version != JyutpingEngineProtocolVersion)
     {
         reply->status = JyutpingUnsupportedVersion;
@@ -390,10 +510,15 @@ extern "C" void Server_GetSettings(handle_t, const JyutpingSettingsRequest* requ
     }
 }
 
-extern "C" void Server_SetSetting(handle_t, const JyutpingSetSettingRequest* request, JyutpingSettingsReply* reply)
+extern "C" void Server_SetSetting(handle_t binding, const JyutpingSetSettingRequest* request, JyutpingSettingsReply* reply)
 {
     *reply = {};
     reply->identity = request->identity;
+    if (!IsDesktopCaller(binding))
+    {
+        reply->status = JyutpingCapabilityUnavailable;
+        return;
+    }
     reply->status = request->version == JyutpingEngineProtocolVersion ? ValidateIdentity(request->identity) : JyutpingUnsupportedVersion;
     if (reply->status == JyutpingOk)
     {

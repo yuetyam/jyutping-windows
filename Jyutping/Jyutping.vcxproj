@@ -278,8 +278,9 @@
   <PropertyGroup>
     <OutDir>$(SolutionDir)$(Platform)\$(Configuration)\</OutDir>
     <IntDir>$(Platform)\$(Configuration)\</IntDir>
-    <OutDir Condition="'$(EnableBackendClient)'=='true' And '$(BackendPreviewBuildRoot)'!=''">$(BackendPreviewBuildRoot)\$(Platform)\</OutDir>
-    <IntDir Condition="'$(EnableBackendClient)'=='true' And '$(BackendPreviewBuildRoot)'!=''">$(BackendPreviewBuildRoot)\$(Platform)\obj\</IntDir>
+    <EnableBackendClient Condition="'$(EnableBackendClient)'=='' And '$(EnableIpcProbe)'!='true'">true</EnableBackendClient>
+    <OutDir Condition="'$(BackendClientBuildRoot)'!=''">$(BackendClientBuildRoot)\$(Platform)\</OutDir>
+    <IntDir Condition="'$(BackendClientBuildRoot)'!=''">$(BackendClientBuildRoot)\$(Platform)\obj\</IntDir>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
     <LinkIncremental>false</LinkIncremental>

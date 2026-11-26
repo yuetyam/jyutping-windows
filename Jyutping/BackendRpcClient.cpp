@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <memory>
 #include <utility>
 
 #pragma comment(lib, "advapi32.lib")
@@ -61,6 +62,34 @@ DWORD CallSuggestCandidates(RPC_BINDING_HANDLE binding, const JyutpingEngineRequ
     }
     RpcEndExcept
     return status;
+}
+
+DWORD CallSuggestSnapshot(RPC_BINDING_HANDLE binding, const JyutpingSnapshotRequest& request, JyutpingSnapshotReply& reply,
+    unsigned long& count, JyutpingEngineCandidate* candidates)
+{
+    RpcTryExcept
+    {
+        Client_SuggestSnapshot(binding, &request, &reply, &count, candidates);
+        return RPC_S_OK;
+    }
+    RpcExcept(1)
+    {
+        return RpcExceptionCode();
+    }
+    RpcEndExcept
+}
+
+DWORD CallOpenSettings(RPC_BINDING_HANDLE binding, const JyutpingRequestIdentity& identity, DWORD& processId)
+{
+    RpcTryExcept
+    {
+        return Client_OpenSettings(binding, &identity, &processId);
+    }
+    RpcExcept(1)
+    {
+        return RpcExceptionCode();
+    }
+    RpcEndExcept
 }
 
 DWORD CallMutateMemory(RPC_BINDING_HANDLE binding, const JyutpingMemoryRequest& request, JyutpingMemoryReply& reply)
@@ -139,6 +168,19 @@ unsigned long Encode(std::wstring_view text, unsigned char (&bytes)[JyutpingCand
     }
     return static_cast<unsigned long>(WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, text.data(), static_cast<int>(text.size()),
         reinterpret_cast<char*>(bytes), ARRAYSIZE(bytes), nullptr, nullptr));
+}
+
+bool DecodeCandidate(const JyutpingEngineCandidate& source, size_t inputCount, BackendLookupMode mode, BackendEngineCandidate& candidate)
+{
+    candidate.kind = source.kind;
+    candidate.consumedInput = source.consumedInput;
+    return source.kind <= JyutpingSymbolCandidate && source.consumedInput <= inputCount &&
+        (source.consumedInput || mode == BackendLookupMode::Stroke) &&
+        Decode(source.text, source.textLength, candidate.text) &&
+        Decode(source.originalText, source.originalTextLength, candidate.originalText) &&
+        Decode(source.romanization, source.romanizationLength, candidate.romanization) &&
+        (!source.markLength || Decode(source.mark, source.markLength, candidate.mark)) &&
+        (!source.commentLength || Decode(source.comment, source.commentLength, candidate.comment));
 }
 
 } // namespace
@@ -298,7 +340,7 @@ DWORD BackendRpcClient::SuggestCandidates(std::wstring_view input, BackendLookup
     uint64_t context, uint64_t generation, uint64_t revision, BackendEngineReply& result, wchar_t trigger)
 {
     static_assert(static_cast<uint32_t>(BackendLookupMode::Normal) == JyutpingNormal && static_cast<uint32_t>(BackendLookupMode::Structure) == JyutpingStructure);
-    static_assert(MaxInputEvents == JyutpingEngineInputCapacity && MaxCandidates == JyutpingEngineResultCapacity);
+    static_assert(MaxCandidates == JyutpingEngineResultCapacity);
     result = {};
     if (input.empty() || input.size() > JyutpingEngineInputCapacity || input.find_first_not_of(L"abcdefghijklmnopqrstuvwxyz0123456789'") != std::wstring_view::npos ||
         !limit || limit > JyutpingEngineResultCapacity)
@@ -363,6 +405,7 @@ DWORD BackendRpcClient::SuggestCandidates(std::wstring_view input, BackendLookup
         case JyutpingStaleInstance: Disconnect(); return ERROR_RETRY;
         case JyutpingUnsupportedVersion: Disconnect(); return ERROR_REVISION_MISMATCH;
         case JyutpingStorageFailure: return ERROR_READ_FAULT;
+        case JyutpingLookupTooComplex: return ERROR_BUFFER_OVERFLOW;
         default: Disconnect(); return ERROR_INVALID_DATA;
         }
     }
@@ -378,19 +421,11 @@ DWORD BackendRpcClient::SuggestCandidates(std::wstring_view input, BackendLookup
     {
         const auto& source = reply.candidates[index];
         BackendEngineCandidate candidate;
-        if (source.kind > JyutpingSymbolCandidate || source.consumedInput > request.inputCount ||
-            (!source.consumedInput && mode != BackendLookupMode::Stroke) ||
-            !Decode(source.text, source.textLength, candidate.text) ||
-            !Decode(source.originalText, source.originalTextLength, candidate.originalText) ||
-            !Decode(source.romanization, source.romanizationLength, candidate.romanization) ||
-            (source.markLength && !Decode(source.mark, source.markLength, candidate.mark)) ||
-            (source.commentLength && !Decode(source.comment, source.commentLength, candidate.comment)))
+        if (!DecodeCandidate(source, request.inputCount, mode, candidate))
         {
             Disconnect();
             return ERROR_INVALID_DATA;
         }
-        candidate.kind = source.kind;
-        candidate.consumedInput = source.consumedInput;
         decoded.candidates.push_back(std::move(candidate));
     }
     decoded.hasMore = reply.hasMore != 0;
@@ -399,6 +434,120 @@ DWORD BackendRpcClient::SuggestCandidates(std::wstring_view input, BackendLookup
     decoded.instance = _instance;
     result = std::move(decoded);
     return ERROR_SUCCESS;
+}
+
+DWORD BackendRpcClient::SuggestSnapshot(std::wstring_view input, BackendLookupMode mode, uint32_t standard, uint32_t form,
+    uint64_t generation, uint64_t revision, BackendEngineReply& result, wchar_t trigger)
+{
+    static_assert(MaxInputEvents == JyutpingSnapshotInputCapacity);
+    result = {};
+    if (input.empty() || input.size() > MaxInputEvents || input.find_first_not_of(L"abcdefghijklmnopqrstuvwxyz0123456789'") != std::wstring_view::npos)
+    {
+        return ERROR_INVALID_PARAMETER;
+    }
+    if (!_binding)
+    {
+        const auto status = Connect();
+        if (status != ERROR_SUCCESS)
+        {
+            return status;
+        }
+    }
+    if (!(_capabilities & JyutpingCandidateSnapshots))
+    {
+        if (input.size() <= JyutpingEngineInputCapacity && (_capabilities & JyutpingEngineCandidates))
+        {
+            return SuggestCandidates(input, mode, standard, form, MaxCandidates, 1, generation, revision, result, trigger);
+        }
+        result.hasMore = true;
+        return ERROR_SUCCESS;
+    }
+
+    JyutpingSnapshotRequest request{};
+    std::copy(_instance.begin(), _instance.end(), request.identity.instance);
+    std::copy(_client.begin(), _client.end(), request.identity.client);
+    request.identity.context = 1;
+    request.identity.generation = generation;
+    request.identity.revision = revision;
+    request.identity.request = ++_request;
+    request.mode = static_cast<unsigned long>(mode);
+    request.triggerKey = trigger;
+    request.characterStandard = standard;
+    request.romanizationForm = form;
+    request.inputCount = static_cast<unsigned long>(input.size());
+    std::transform(input.begin(), input.end(), request.input, [](wchar_t key) { return static_cast<unsigned char>(key); });
+
+    JyutpingSnapshotReply reply{};
+    unsigned long count = 0;
+    auto candidates = std::make_unique_for_overwrite<JyutpingEngineCandidate[]>(JyutpingSnapshotResultCapacity);
+    const auto status = CallSuggestSnapshot(_binding, request, reply, count, candidates.get());
+    if (status != RPC_S_OK)
+    {
+        Disconnect();
+        return status;
+    }
+    if (!Matches(request.identity, reply.identity) || count > JyutpingSnapshotResultCapacity ||
+        reply.hasMore > 1 || (reply.hasMore && count != JyutpingSnapshotResultCapacity) ||
+        ((reply.status == JyutpingOk) != (count != 0)))
+    {
+        Disconnect();
+        return ERROR_INVALID_DATA;
+    }
+    switch (reply.status)
+    {
+    case JyutpingOk:
+    case JyutpingEmpty: break;
+    case JyutpingStaleInstance: Disconnect(); return ERROR_RETRY;
+    case JyutpingInvalidRequest: return ERROR_INVALID_PARAMETER;
+    case JyutpingStorageFailure: return ERROR_READ_FAULT;
+    case JyutpingLookupTooComplex: return ERROR_BUFFER_OVERFLOW;
+    default: Disconnect(); return ERROR_INVALID_DATA;
+    }
+
+    BackendEngineReply decoded;
+    decoded.hasMore = reply.hasMore != 0;
+    if (!decoded.hasMore)
+    {
+        decoded.candidates.reserve(count);
+        for (unsigned long index = 0; index < count; ++index)
+        {
+            BackendEngineCandidate candidate;
+            if (!DecodeCandidate(candidates[index], request.inputCount, mode, candidate))
+            {
+                Disconnect();
+                return ERROR_INVALID_DATA;
+            }
+            decoded.candidates.push_back(std::move(candidate));
+        }
+    }
+    decoded.memoryEnabled = (_capabilities & JyutpingInputMemory) != 0;
+    decoded.memoryGeneration = reply.memoryGeneration;
+    decoded.instance = _instance;
+    result = std::move(decoded);
+    return ERROR_SUCCESS;
+}
+
+DWORD BackendRpcClient::OpenSettings(DWORD& processId)
+{
+    if (!_binding)
+    {
+        const auto status = Connect();
+        if (status != ERROR_SUCCESS)
+        {
+            return status;
+        }
+    }
+    if (!(_capabilities & JyutpingSettingsActivation))
+    {
+        return ERROR_NOT_SUPPORTED;
+    }
+    JyutpingRequestIdentity identity{};
+    std::copy(_instance.begin(), _instance.end(), identity.instance);
+    std::copy(_client.begin(), _client.end(), identity.client);
+    identity.context = 1;
+    identity.generation = 1;
+    identity.request = ++_request;
+    return CallOpenSettings(_binding, identity, processId);
 }
 
 DWORD BackendRpcClient::MutateMemory(BackendMemoryOperation operation, std::wstring_view text, std::wstring_view romanization,

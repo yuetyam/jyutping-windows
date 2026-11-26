@@ -772,12 +772,12 @@ void CCompositionProcessorEngine::AppendSelectedCandidateForMemory(UINT candidat
     }
 
 #if defined(JYUTPING_BACKEND_RPC) && defined(JYUTPING_IPC_TYPING_PROBE)
-    if (_isIpcTypingRevision && !_selectedSequenceUsesBackend)
+    if (_isIpcTypingRevision && !_useLocalSuggestions && !_selectedSequenceUsesBackend)
     {
         _selectedMemoryGeneration = _ipcProbe.MemoryGeneration();
         _selectedMemoryInstance = _ipcProbe.MemoryInstance();
     }
-    _selectedSequenceUsesBackend |= _isIpcTypingRevision;
+    _selectedSequenceUsesBackend |= _isIpcTypingRevision && !_useLocalSuggestions;
 #endif
     _selectedMemorySequence.push_back(*lexicon);
 }
@@ -796,7 +796,7 @@ void CCompositionProcessorEngine::CommitSelectedCandidateForMemory(UINT candidat
     if (joined)
     {
 #if defined(JYUTPING_BACKEND_RPC) && defined(JYUTPING_IPC_TYPING_PROBE)
-        if (_isIpcTypingRevision || _selectedSequenceUsesBackend)
+        if ((_isIpcTypingRevision && !_useLocalSuggestions) || _selectedSequenceUsesBackend)
         {
             const bool sameGeneration = !_selectedSequenceUsesBackend ||
                 (_selectedMemoryGeneration == _ipcProbe.MemoryGeneration() && _selectedMemoryInstance == _ipcProbe.MemoryInstance());
@@ -823,7 +823,7 @@ BOOL CCompositionProcessorEngine::ForgetCandidateFromMemory(UINT candidateIndex)
     }
 
 #if defined(JYUTPING_BACKEND_RPC) && defined(JYUTPING_IPC_TYPING_PROBE)
-    if (_isIpcTypingRevision)
+    if (_isIpcTypingRevision && !_useLocalSuggestions)
     {
         if (!_ipcProbe.QueueMemoryWrite(BackendMemoryOperation::Forget, lexicon->text, lexicon->romanization))
         {
@@ -1533,6 +1533,7 @@ void CCompositionProcessorEngine::InvalidateIpcProbe(bool replaceComposition)
 #ifdef JYUTPING_IPC_TYPING_PROBE
     _isIpcTypingRevision = false;
     _awaitingIpcSuggestion = false;
+    _useLocalSuggestions = false;
     _deferredIpcSelection = 0;
     _ipcSuggestions.clear();
 #endif
@@ -1616,6 +1617,14 @@ void CCompositionProcessorEngine::OnIpcSuggestion(void* context, uint64_t revisi
     }
 
     engine->_awaitingIpcSuggestion = false;
+#ifdef JYUTPING_BACKEND_RPC
+    if (reply.hasMore)
+    {
+        engine->_useLocalSuggestions = true;
+        engine->_pTextService->_QueueIpcTypingUpdate(revision);
+        return;
+    }
+#endif
     try
     {
         const std::wstring input = engine->CurrentInputText();
@@ -1677,7 +1686,7 @@ void CCompositionProcessorEngine::OnBackendSettings(void* context, const Backend
 const std::vector<Ime::Candidate>& CCompositionProcessorEngine::GetInputSuggestions()
 {
 #ifdef JYUTPING_IPC_TYPING_PROBE
-    if (_isIpcTypingRevision)
+    if (_isIpcTypingRevision && !_useLocalSuggestions)
     {
         return _ipcSuggestions;
     }
@@ -1744,7 +1753,7 @@ std::optional<Ime::Lexicon> CCompositionProcessorEngine::CandidateAt(UINT candid
         return std::nullopt;
     }
 #ifdef JYUTPING_IPC_TYPING_PROBE
-    if (_isIpcTypingRevision)
+    if (_isIpcTypingRevision && !_useLocalSuggestions)
     {
 #ifdef JYUTPING_BACKEND_RPC
         if (_ipcProbe.HasInputMemory() && candidateIndex < _ipcSuggestions.size())

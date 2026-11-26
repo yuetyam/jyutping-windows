@@ -257,6 +257,7 @@ private:
 #ifdef JYUTPING_IPC_TYPING_PROBE
     bool _isIpcTypingRevision = false;
     bool _awaitingIpcSuggestion = false;
+    bool _useLocalSuggestions = false;
     UINT _deferredIpcSelection = 0;
     std::vector<Ime::Candidate> _ipcSuggestions;
     static void OnIpcSuggestion(void* context, uint64_t revision, BackendEngineReply reply);

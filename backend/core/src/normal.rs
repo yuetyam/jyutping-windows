@@ -71,6 +71,14 @@ impl Engine {
                 self.segmenter.segment(input)
         }
 
+        pub fn has_bounded_splits(&self, input: &str, pinyin: bool) -> bool {
+                if pinyin {
+                        self.pinyin_segmenter.has_bounded_splits(input.bytes().filter(u8::is_ascii_lowercase))
+                } else {
+                        self.segmenter.has_bounded_splits(input.bytes().filter(|&key| is_syllable_letter(key)))
+                }
+        }
+
         /// Look up Cantonese lexicons using a normalized Windows QWERTY key snapshot.
         /// The caller should bound work before exposing this engine to remote callers.
         pub fn suggest(&self, source: &mut impl LexiconSource, input: &str, deep_search: bool) -> io::Result<Vec<Lexicon>> {

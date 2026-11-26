@@ -4,6 +4,9 @@
 #include "Localization.h"
 #include "resource.h"
 #include "../Shared/UpdateConfiguration.h"
+#ifdef JYUTPING_BACKEND_RPC
+#include "BackendRpcClient.h"
+#endif
 
 #include <string>
 
@@ -63,23 +66,34 @@ HRESULT OpenSettings(BOOL isSecureMode)
         return E_ACCESSDENIED;
     }
     const std::wstring directory = InstalledJyutpingDirectory();
-    if (directory.empty())
+    DWORD status = ERROR_PATH_NOT_FOUND;
+    if (!directory.empty())
     {
-        return HRESULT_FROM_WIN32(ERROR_PATH_NOT_FOUND);
+        const std::wstring settingsDirectory = directory + L"\\Settings";
+        const std::wstring executable = settingsDirectory + L"\\JyutpingSettings.exe";
+        STARTUPINFOW startup{};
+        startup.cb = sizeof(startup);
+        PROCESS_INFORMATION process{};
+        if (CreateProcessW(executable.c_str(), nullptr, nullptr, nullptr, FALSE, 0, nullptr, settingsDirectory.c_str(), &startup, &process))
+        {
+            AllowSetForegroundWindow(process.dwProcessId);
+            CloseHandle(process.hThread);
+            CloseHandle(process.hProcess);
+            return S_OK;
+        }
+        status = GetLastError();
     }
-    const std::wstring settingsDirectory = directory + L"\\Settings";
-    const std::wstring executable = settingsDirectory + L"\\JyutpingSettings.exe";
-    STARTUPINFOW startup{};
-    startup.cb = sizeof(startup);
-    PROCESS_INFORMATION process{};
-    if (!CreateProcessW(executable.c_str(), nullptr, nullptr, nullptr, FALSE, 0, nullptr, settingsDirectory.c_str(), &startup, &process))
+#ifdef JYUTPING_BACKEND_RPC
+    BackendRpcClient client;
+    DWORD processId = 0;
+    status = client.OpenSettings(processId);
+    if (status == ERROR_SUCCESS && processId)
     {
-        return HRESULT_FROM_WIN32(GetLastError());
+        AllowSetForegroundWindow(processId);
+        return S_OK;
     }
-    AllowSetForegroundWindow(process.dwProcessId);
-    CloseHandle(process.hThread);
-    CloseHandle(process.hProcess);
-    return S_OK;
+#endif
+    return HRESULT_FROM_WIN32(status ? status : ERROR_GEN_FAILURE);
 }
 
 }
