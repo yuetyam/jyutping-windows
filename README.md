@@ -31,67 +31,46 @@ Also available on other systems:
 - The x64 installer requires Windows 10 version 1809 (build 17763) or later.
 - The ARM64 installer requires Windows 11 (build 22000) or later.
 
-Please visit our website: https://jyutping.app
+[Download Jyutping](https://jyutping.app)
+
+Open **Jyutping Settings** from the Start menu or choose **More Settings** in the IME language bar. Use **General** and **Fonts** to change the candidate window and typing preferences, or **Input Memory** to manage learned words and import or export a portable SQLite backup. Choose **Check for updates** in the language bar to check manually.
 
 ## How to build
 
-Requirements:
-
-- Windows 11
+- Windows 11 x64 or ARM64
 - Visual Studio 2026, with Windows 11 SDK, the C++ desktop toolchain, and the WinUI toolchain
-- Rust toolchain
-- SQLite3
+- Rust toolchain and the .NET 10 SDK
 
-Generate `Jyutping\Resources\ime.sqlite3` from the repository root:
-
-```powershell
-cargo run --release --manifest-path preparing\Cargo.toml
-```
-
-Then build from the repository root:
+From a Visual Studio Developer PowerShell at the repository root, generate the dictionary and build the native solution. This example builds Debug for ARM64.
 
 ```powershell
-msbuild Jyutping.sln /p:Configuration=Debug /p:Platform=x64
-msbuild Jyutping.sln /p:Configuration=Release /p:Platform=x64
-msbuild Jyutping.sln /p:Configuration=Debug /p:Platform=Win32
-msbuild Jyutping.sln /p:Configuration=Release /p:Platform=Win32
+cargo run --locked --release --manifest-path preparing\Cargo.toml
 msbuild Jyutping.sln /p:Configuration=Debug /p:Platform=ARM64
-msbuild Jyutping.sln /p:Configuration=Release /p:Platform=ARM64
-msbuild Jyutping.sln /p:Configuration=Debug /p:Platform=ARM64EC
-msbuild Jyutping.sln /p:Configuration=Release /p:Platform=ARM64EC
 ```
 
-The build copies `Jyutping\Resources\ime.sqlite3` beside each built `Jyutping.dll` and fails when the generated database is missing.
-
-The solution also builds the native updater for x64 and ARM64. Release versions come from `version.txt`; packaging can override them consistently with `-AppVersion`. See [Windows installers and updates](packaging/README.md) for manual update checks, signing, appcast generation, and validation.
+The solution supports `Win32`, `x64`, `ARM64`, and `ARM64EC` in Debug and Release. It builds the TSF DLL and the applicable native updater and copies `Jyutping\Resources\ime.sqlite3` beside the DLL. The TSF DLL owns composition and the candidate window, and the Rust backend handles lookup, durable preferences, and input memory. Build the backend and WinUI Settings separately for development or use the packaging script to build the full product. [Backend and Settings development](backend/README.md)
 
 ## Packaging
 
-Requirements:
-
-- Release payloads for `x64`, `Win32`, and `ARM64EC`
+- The generated dictionary and the Rust targets `x86_64-pc-windows-msvc` and `aarch64-pc-windows-msvc`
 - Inno Setup 7
 - The official Inno Setup `ChineseSimplified.isl` and `ChineseTraditional.isl` language files installed in the compiler's `Languages` directory, normally `C:\Program Files\Inno Setup 7\Languages`
 
-Create both installer EXEs from the repository root:
+Create both installer EXEs from the repository root in the same Developer PowerShell.
 
 ```powershell
 pwsh -File packaging\Build-Installers.ps1
 ```
 
-The script builds the required Release configurations, stages the installer payloads under `packaging\stage`, runs Inno Setup, and writes release artifacts under `packaging\output`:
+The script builds and stages the TSF DLLs, native backend and updater, self-contained Settings, dictionary, and runtime files. It uses the version in `version.txt` by default and writes the installers and their checksums.
 
 ```text
-packaging\output\jyutping-v0.1.0-x64.exe
-packaging\output\jyutping-v0.1.0-arm64.exe
+packaging\output\jyutping-v<version>-x64.exe
+packaging\output\jyutping-v<version>-arm64.exe
 packaging\output\SHA256SUMS.txt
 ```
 
-The x64 installer contains x64 and x86 DLL payloads.
-
-The ARM64 installer uses the `ARM64EC\Release\Jyutping.dll` ARM64X root DLL and does not install an x86 fallback.
-
-Uninstall is handled by Inno Setup's generated `unins000.exe` and the Windows Apps & Features uninstall entry.
+The x64 installer serves x64 and x86 hosts. The ARM64 installer uses ARM64X for native ARM64 and emulated x64 hosts. Uninstall through Windows Apps & Features preserves preferences and learned words. [Installer layout and release workflow](packaging/README.md)
 
 ## Credits
 - [Rime-Cantonese](https://github.com/rime/rime-cantonese) (Cantonese Lexicon)
