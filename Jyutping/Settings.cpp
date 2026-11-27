@@ -17,7 +17,6 @@ constexpr PCWSTR PreferencesKeyPath = L"Software\\Jyutping\\Preferences";
 constexpr PCWSTR LegacySettingsKeyPath = L"Software\\Jyutping\\Settings";
 constexpr PCWSTR VersionValueName = L"Version";
 constexpr DWORD CurrentSettingsVersion = 1;
-constexpr DWORD DefaultCandidatePageSize = 7;
 constexpr DWORD MinimumCandidatePageSize = 1;
 constexpr DWORD MaximumCandidatePageSize = 10;
 
@@ -485,24 +484,4 @@ CharacterStandard CharacterStandardFromCharacterVariant(CharacterVariant variant
     default:
         return CharacterStandard::Preset;
     }
-}
-
-DWORD CandidatePageSizeFromRawValue(DWORD value)
-{
-    return IsValidCandidatePageSize(value) ? value : DefaultCandidatePageSize;
-}
-
-DWORD CandidateFontSizeFromRawValue(DWORD value)
-{
-    return IsValidCandidateFontSize(value) ? value : DefaultCandidateFontSize;
-}
-
-DWORD CandidateNumberFontSizeFromRawValue(DWORD value)
-{
-    return IsValidCandidateFontSize(value) ? value : DefaultCandidateNumberFontSize;
-}
-
-DWORD CandidateCommentFontSizeFromRawValue(DWORD value)
-{
-    return IsValidCandidateFontSize(value) ? value : DefaultCandidateCommentFontSize;
 }

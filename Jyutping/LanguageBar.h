@@ -9,14 +9,6 @@ class ILangBarItemButtonSettingsMenuHandler
 {
 public:
     virtual ~ILangBarItemButtonSettingsMenuHandler() = default;
-    virtual DWORD CurrentCandidateFontSize() const = 0;
-    virtual void SetCandidateFontSize(DWORD fontSize) = 0;
-    virtual DWORD CurrentCandidateNumberFontSize() const = 0;
-    virtual void SetCandidateNumberFontSize(DWORD fontSize) = 0;
-    virtual DWORD CurrentCandidateCommentFontSize() const = 0;
-    virtual void SetCandidateCommentFontSize(DWORD fontSize) = 0;
-    virtual DWORD CurrentCandidatePageSize() const = 0;
-    virtual void SetCandidatePageSize(DWORD pageSize) = 0;
     virtual PunctuationForm CurrentPunctuationForm() const = 0;
     virtual void SetPunctuationForm(PunctuationForm form) = 0;
     virtual CharacterForm CurrentCharacterForm() const = 0;

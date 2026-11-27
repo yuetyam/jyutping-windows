@@ -472,27 +472,6 @@ STDAPI CLangBarItemButton::OnMenuSelect(UINT wID)
         return S_OK;
     }
 
-    if (wID >= SettingsMenu::CandidateFontSizeFirst && wID <= SettingsMenu::CandidateFontSizeLast)
-    {
-        _pSettingsMenuHandler->SetCandidateFontSize(SettingsMenu::FontSizeFromId(SettingsMenu::CandidateFontSizeFirst, wID));
-        return S_OK;
-    }
-    if (wID >= SettingsMenu::CandidateNumberFontSizeFirst && wID <= SettingsMenu::CandidateNumberFontSizeLast)
-    {
-        _pSettingsMenuHandler->SetCandidateNumberFontSize(SettingsMenu::FontSizeFromId(SettingsMenu::CandidateNumberFontSizeFirst, wID));
-        return S_OK;
-    }
-    if (wID >= SettingsMenu::CandidateCommentFontSizeFirst && wID <= SettingsMenu::CandidateCommentFontSizeLast)
-    {
-        _pSettingsMenuHandler->SetCandidateCommentFontSize(SettingsMenu::FontSizeFromId(SettingsMenu::CandidateCommentFontSizeFirst, wID));
-        return S_OK;
-    }
-    if (wID >= SettingsMenu::CandidatePageSizeFirst && wID <= SettingsMenu::CandidatePageSizeLast)
-    {
-        _pSettingsMenuHandler->SetCandidatePageSize(SettingsMenu::CandidatePageSizeFromId(wID));
-        return S_OK;
-    }
-
     switch (wID)
     {
     case SettingsMenu::CheckForUpdates:

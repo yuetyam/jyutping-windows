@@ -111,7 +111,3 @@ PunctuationForm PunctuationFormFromCantonesePunctuation(BOOL isCantonesePunctuat
 BOOL CantonesePunctuationFromPunctuationForm(PunctuationForm form);
 CharacterVariant CharacterVariantFromRawValue(DWORD value);
 CharacterStandard CharacterStandardFromCharacterVariant(CharacterVariant variant);
-DWORD CandidatePageSizeFromRawValue(DWORD value);
-DWORD CandidateFontSizeFromRawValue(DWORD value);
-DWORD CandidateNumberFontSizeFromRawValue(DWORD value);
-DWORD CandidateCommentFontSizeFromRawValue(DWORD value);

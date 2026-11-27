@@ -86,18 +86,14 @@ public:
     void SetLanguageBarStatus(DWORD status, BOOL isSet);
     CharacterVariant CurrentCharacterVariant() const override;
     void SetCharacterVariant(CharacterVariant variant) override;
-    DWORD CurrentCandidatePageSize() const override;
-    void SetCandidatePageSize(DWORD pageSize) override;
     PunctuationForm CurrentPunctuationForm() const override;
     void SetPunctuationForm(PunctuationForm form) override;
     CharacterForm CurrentCharacterForm() const override;
     void SetCharacterForm(CharacterForm form) override;
-    DWORD CurrentCandidateFontSize() const override;
-    void SetCandidateFontSize(DWORD fontSize) override;
-    DWORD CurrentCandidateNumberFontSize() const override;
-    void SetCandidateNumberFontSize(DWORD fontSize) override;
-    DWORD CurrentCandidateCommentFontSize() const override;
-    void SetCandidateCommentFontSize(DWORD fontSize) override;
+
+    DWORD CurrentCandidateFontSize() const;
+    DWORD CurrentCandidateNumberFontSize() const;
+    DWORD CurrentCandidateCommentFontSize() const;
 
     void ConversionModeCompartmentUpdated(_In_ ITfThreadMgr *pThreadMgr);
     void ApplyPersistedSettings(_In_ ITfThreadMgr *pThreadMgr);

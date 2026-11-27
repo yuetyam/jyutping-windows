@@ -31,19 +31,8 @@ struct Snapshot
     std::vector<Item> items;
 };
 
-constexpr UINT CandidateFontSize = 1;
-constexpr UINT CandidateFontSizeFirst = CandidateFontSize + 1;
-constexpr UINT CandidateFontSizeLast = CandidateFontSizeFirst + MaximumCandidateFontSize - MinimumCandidateFontSize;
-constexpr UINT CandidateNumberFontSize = CandidateFontSizeLast + 1;
-constexpr UINT CandidateNumberFontSizeFirst = CandidateNumberFontSize + 1;
-constexpr UINT CandidateNumberFontSizeLast = CandidateNumberFontSizeFirst + MaximumCandidateFontSize - MinimumCandidateFontSize;
-constexpr UINT CandidateCommentFontSize = CandidateNumberFontSizeLast + 1;
-constexpr UINT CandidateCommentFontSizeFirst = CandidateCommentFontSize + 1;
-constexpr UINT CandidateCommentFontSizeLast = CandidateCommentFontSizeFirst + MaximumCandidateFontSize - MinimumCandidateFontSize;
-constexpr UINT CandidatePageSize = CandidateCommentFontSizeLast + 1;
-constexpr UINT CandidatePageSizeFirst = CandidatePageSize + 1;
-constexpr UINT CandidatePageSizeLast = CandidatePageSizeFirst + 9;
-constexpr UINT PunctuationForm = CandidatePageSizeLast + 1;
+// IDs 1 through 56 were used by the font size and page size submenus.
+constexpr UINT PunctuationForm = 57;
 constexpr UINT PunctuationFormCantonese = PunctuationForm + 1;
 constexpr UINT PunctuationFormEnglish = PunctuationFormCantonese + 1;
 constexpr UINT CharacterForm = PunctuationFormEnglish + 1;
@@ -63,10 +52,5 @@ constexpr UINT MoreSettings = Version + 1;
 Snapshot BuildSnapshot(_In_ const ILangBarItemButtonSettingsMenuHandler& handler);
 HRESULT PopulateTfMenu(_In_ ITfMenu* menu, _In_ const Snapshot& snapshot);
 BOOL ValidateSnapshot(_In_ const Snapshot& snapshot);
-
-UINT FontSizeId(UINT firstId, DWORD fontSize);
-DWORD FontSizeFromId(UINT firstId, UINT id);
-UINT CandidatePageSizeId(DWORD pageSize);
-DWORD CandidatePageSizeFromId(UINT id);
 
 }

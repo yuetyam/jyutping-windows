@@ -48,18 +48,6 @@ Item SeparatorItem(UINT id)
     return item;
 }
 
-std::vector<Item> FontSizeItems(UINT firstId, DWORD currentFontSize)
-{
-    std::vector<Item> items;
-    for (DWORD fontSize = MinimumCandidateFontSize; fontSize <= MaximumCandidateFontSize; fontSize++)
-    {
-        WCHAR text[3] = {};
-        StringCchPrintf(text, ARRAYSIZE(text), L"%lu", fontSize);
-        items.push_back(CommandItem(FontSizeId(firstId, fontSize), text, currentFontSize == fontSize));
-    }
-    return items;
-}
-
 HRESULT AddTfItems(_In_ ITfMenu* menu, _In_ const std::vector<Item>& items)
 {
     for (const Item& item : items)
@@ -128,42 +116,9 @@ BOOL ValidateItems(_In_ const std::vector<Item>& items, _Inout_ std::set<UINT>& 
 
 }
 
-UINT FontSizeId(UINT firstId, DWORD fontSize)
-{
-    return firstId + fontSize - MinimumCandidateFontSize;
-}
-
-DWORD FontSizeFromId(UINT firstId, UINT id)
-{
-    return MinimumCandidateFontSize + id - firstId;
-}
-
-UINT CandidatePageSizeId(DWORD pageSize)
-{
-    return CandidatePageSizeFirst + pageSize - 1;
-}
-
-DWORD CandidatePageSizeFromId(UINT id)
-{
-    return id - CandidatePageSizeFirst + 1;
-}
-
 Snapshot BuildSnapshot(_In_ const ILangBarItemButtonSettingsMenuHandler& handler)
 {
     Snapshot snapshot;
-    snapshot.items.push_back(SubmenuItem(CandidateFontSize, LoadMenuString(IDS_MENU_CANDIDATE_FONT_SIZE, L"Candidate Font Size"), FontSizeItems(CandidateFontSizeFirst, handler.CurrentCandidateFontSize())));
-    snapshot.items.push_back(SubmenuItem(CandidateNumberFontSize, LoadMenuString(IDS_MENU_CANDIDATE_NUMBER_FONT_SIZE, L"Candidate Number Font Size"), FontSizeItems(CandidateNumberFontSizeFirst, handler.CurrentCandidateNumberFontSize())));
-    snapshot.items.push_back(SubmenuItem(CandidateCommentFontSize, LoadMenuString(IDS_MENU_CANDIDATE_COMMENT_FONT_SIZE, L"Candidate Comment Font Size"), FontSizeItems(CandidateCommentFontSizeFirst, handler.CurrentCandidateCommentFontSize())));
-
-    std::vector<Item> pageSizeItems;
-    DWORD currentPageSize = handler.CurrentCandidatePageSize();
-    for (DWORD pageSize = 1; pageSize <= 10; pageSize++)
-    {
-        WCHAR text[3] = {};
-        StringCchPrintf(text, ARRAYSIZE(text), L"%lu", pageSize);
-        pageSizeItems.push_back(CommandItem(CandidatePageSizeId(pageSize), text, currentPageSize == pageSize));
-    }
-    snapshot.items.push_back(SubmenuItem(CandidatePageSize, LoadMenuString(IDS_MENU_CANDIDATE_PAGE_SIZE, L"Candidate Count per Page"), std::move(pageSizeItems)));
 
     ::PunctuationForm punctuationForm = handler.CurrentPunctuationForm();
     std::vector<Item> punctuationItems;

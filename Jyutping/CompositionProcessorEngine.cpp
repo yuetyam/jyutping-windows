@@ -1793,22 +1793,6 @@ void CCompositionProcessorEngine::SetCharacterVariant(CharacterVariant variant)
     ChangeSetting(SettingKind::CharacterVariant, static_cast<DWORD>(variant));
 }
 
-DWORD CCompositionProcessorEngine::CurrentCandidatePageSize() const
-{
-    return _settings.candidatePageSize;
-}
-
-void CCompositionProcessorEngine::SetCandidatePageSize(DWORD pageSize)
-{
-    DWORD normalizedPageSize = CandidatePageSizeFromRawValue(pageSize);
-    if (!_usesBackendSettings && _settings.candidatePageSize == normalizedPageSize)
-    {
-        return;
-    }
-
-    ChangeSetting(SettingKind::CandidatePageSize, normalizedPageSize);
-}
-
 PunctuationForm CCompositionProcessorEngine::CurrentPunctuationForm() const
 {
     return _settings.punctuationForm;
@@ -1878,44 +1862,14 @@ DWORD CCompositionProcessorEngine::CurrentCandidateFontSize() const
     return _settings.candidateFontSize;
 }
 
-void CCompositionProcessorEngine::SetCandidateFontSize(DWORD fontSize)
-{
-    DWORD normalizedFontSize = CandidateFontSizeFromRawValue(fontSize);
-    if (!_usesBackendSettings && _settings.candidateFontSize == normalizedFontSize)
-    {
-        return;
-    }
-    ChangeSetting(SettingKind::CandidateFontSize, normalizedFontSize);
-}
-
 DWORD CCompositionProcessorEngine::CurrentCandidateNumberFontSize() const
 {
     return _settings.candidateNumberFontSize;
 }
 
-void CCompositionProcessorEngine::SetCandidateNumberFontSize(DWORD fontSize)
-{
-    DWORD normalizedFontSize = CandidateNumberFontSizeFromRawValue(fontSize);
-    if (!_usesBackendSettings && _settings.candidateNumberFontSize == normalizedFontSize)
-    {
-        return;
-    }
-    ChangeSetting(SettingKind::CandidateNumberFontSize, normalizedFontSize);
-}
-
 DWORD CCompositionProcessorEngine::CurrentCandidateCommentFontSize() const
 {
     return _settings.candidateCommentFontSize;
-}
-
-void CCompositionProcessorEngine::SetCandidateCommentFontSize(DWORD fontSize)
-{
-    DWORD normalizedFontSize = CandidateCommentFontSizeFromRawValue(fontSize);
-    if (!_usesBackendSettings && _settings.candidateCommentFontSize == normalizedFontSize)
-    {
-        return;
-    }
-    ChangeSetting(SettingKind::CandidateCommentFontSize, normalizedFontSize);
 }
 
 void CCompositionProcessorEngine::AppendInputEngineCandidates(_Inout_ CJyutpingArray<CCandidateListItem> *pCandidateList)
