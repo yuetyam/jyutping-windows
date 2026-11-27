@@ -28,18 +28,13 @@ Also available on other systems:
 
 ## Download and install
 
-- The x64 installer requires Windows 10 version 1809 (build 17763) or later.
-- The ARM64 installer requires Windows 11 (build 22000) or later.
-
-[Download Jyutping](https://jyutping.app)
-
-Open **Jyutping Settings** from the Start menu or choose **More Settings** in the IME language bar. Use **General** to change the character variant and candidate window settings, or **Input Memory** to manage learned words and import or export a portable SQLite backup. Choose **Check for updates** in the language bar to check manually.
+Please visit our website: https://jyutping.app
 
 ## How to build
 
-- Windows 11 x64 or ARM64
-- Visual Studio 2026, with Windows 11 SDK, the C++ desktop toolchain, and the WinUI toolchain
-- Rust toolchain and the .NET 10 SDK
+- Windows 11 (x64 or ARM64)
+- Visual Studio 2026, Windows 11 SDK, .NET 10 SDK, C++ desktop toolchain, and WinUI toolchain
+- Rust toolchain
 
 From a Visual Studio Developer PowerShell at the repository root, generate the dictionary and build the native solution. This example builds Debug for ARM64.
 
@@ -73,6 +68,7 @@ packaging\output\SHA256SUMS.txt
 The x64 installer serves x64 and x86 hosts. The ARM64 installer uses ARM64X for native ARM64 and emulated x64 hosts. Uninstall through Windows Apps & Features preserves preferences and learned words. [Installer layout and release workflow](packaging/README.md)
 
 ## Credits
+- [WinSparkle](https://github.com/vslavik/winsparkle) (App update framework)
 - [Rime-Cantonese](https://github.com/rime/rime-cantonese) (Cantonese Lexicon)
 - [OpenCC](https://github.com/BYVoid/OpenCC) (Traditional-Simplified Character Conversion)
 - [JetBrains](https://www.jetbrains.com/) (Licenses for Open Source Development)

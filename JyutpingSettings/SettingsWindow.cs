@@ -119,11 +119,11 @@ internal sealed class SettingsWindow : Window
                 AddNumberSetting(7, "Jyutping size", 11, 24);
                 break;
             case "Input Memory":
-                _clearMemory = new Button { Content = Texts.Get("Clear learned words"), IsEnabled = _memoryAvailable };
+                _clearMemory = new Button { Content = Texts.Get("Clear Input Memory"), IsEnabled = _memoryAvailable };
                 _clearMemory.Click += async (_, _) => await ClearMemory();
-                _importMemory = new Button { Content = Texts.Get("Import learned words") };
+                _importMemory = new Button { Content = Texts.Get("Import Input Memory") };
                 _importMemory.Click += async (_, _) => await TransferMemory(true);
-                _exportMemory = new Button { Content = Texts.Get("Export learned words") };
+                _exportMemory = new Button { Content = Texts.Get("Export Input Memory") };
                 _exportMemory.Click += async (_, _) => await TransferMemory(false);
                 _cancelTransfer = new Button { Content = Texts.Get("Cancel"), Visibility = Visibility.Collapsed };
                 _cancelTransfer.Click += (_, _) => CancelTransfer();
@@ -298,12 +298,12 @@ internal sealed class SettingsWindow : Window
         {
             using var process = Process.Start(start) ?? throw new InvalidOperationException();
             _transfer = process;
-            ShowOperationStatus(InfoBarSeverity.Informational, importing ? "Importing learned words…" : "Exporting learned words…");
+            ShowOperationStatus(InfoBarSeverity.Informational, importing ? "Importing input memory…" : "Exporting input memory…");
             ApplySettings();
             await process.WaitForExitAsync();
             var (severity, message) = process.ExitCode switch
             {
-                0 => (InfoBarSeverity.Success, importing ? "Learned words imported." : "Learned words exported."),
+                0 => (InfoBarSeverity.Success, importing ? "Input memory imported." : "Input memory exported."),
                 2 => (InfoBarSeverity.Informational, "Memory transfer cancelled."),
                 _ => (InfoBarSeverity.Error, "Memory transfer failed.")
             };
@@ -340,7 +340,7 @@ internal sealed class SettingsWindow : Window
         var confirmation = new ContentDialog
         {
             XamlRoot = _navigation.XamlRoot,
-            Title = Texts.Get("Clear learned words?"),
+            Title = Texts.Get("Clear Input Memory?"),
             Content = Texts.Get("This removes the words Jyutping has learned."),
             PrimaryButtonText = Texts.Get("Clear"),
             CloseButtonText = Texts.Get("Cancel"),
@@ -354,7 +354,7 @@ internal sealed class SettingsWindow : Window
         try
         {
             uint error = await Task.Run(Native.ClearInputMemory);
-            ShowOperationStatus(error == 0 ? InfoBarSeverity.Success : InfoBarSeverity.Error, error == 0 ? "Learned words cleared." : "Could not clear learned words.");
+            ShowOperationStatus(error == 0 ? InfoBarSeverity.Success : InfoBarSeverity.Error, error == 0 ? "Input memory cleared." : "Could not clear input memory.");
         }
         finally
         {
