@@ -6,7 +6,7 @@ Jyutping is a Windows input method for Cantonese romanization with normal Jyutpi
 
 - `Jyutping/` builds the C++ in-process TSF COM DLL. It owns keystrokes, composition and document edits, the Direct2D/DirectWrite candidate window, and the language bar. It retains the in-process lookup engine for fallback.
 - `backend/` builds the native Rust `JyutpingServer.exe`. It owns normal and reverse lookup, durable preferences, and input memory in the default path. The native client and Settings bridge share the MIDL local RPC contract. [Protocol](Shared/Protocol/README.md)
-- `JyutpingSettings/` builds the self-contained C# WinUI 3 `JyutpingSettings.exe` with General, Fonts, Input Memory, and About pages. The Start menu and language-bar **More Settings** command open it. Cantonese/ABC input mode remains session-local.
+- `JyutpingSettings/` builds the self-contained C# WinUI 3 `JyutpingSettings.exe` with General, Input Memory, and About pages. The Start menu and language-bar **More Settings** command open it. Cantonese/ABC input mode remains session-local.
 - `JyutpingUpdater/` builds the separate native helper for **Check for updates**. `preparing/` generates the bundled dictionary.
 
 ## Git

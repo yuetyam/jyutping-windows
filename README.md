@@ -33,7 +33,7 @@ Also available on other systems:
 
 [Download Jyutping](https://jyutping.app)
 
-Open **Jyutping Settings** from the Start menu or choose **More Settings** in the IME language bar. Use **General** and **Fonts** to change the candidate window and typing preferences, or **Input Memory** to manage learned words and import or export a portable SQLite backup. Choose **Check for updates** in the language bar to check manually.
+Open **Jyutping Settings** from the Start menu or choose **More Settings** in the IME language bar. Use **General** to change the character variant and candidate window settings, or **Input Memory** to manage learned words and import or export a portable SQLite backup. Choose **Check for updates** in the language bar to check manually.
 
 ## How to build
 

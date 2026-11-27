@@ -51,7 +51,6 @@ internal sealed class SettingsWindow : Window
         Content = _navigation;
 
         AddPage("General", Symbol.Setting);
-        AddPage("Fonts", Symbol.Font);
         AddPage("Input Memory", Symbol.Library);
         AddPage("About", Symbol.Help);
         _navigation.SelectionChanged += (_, args) =>
@@ -113,12 +112,8 @@ internal sealed class SettingsWindow : Window
         switch (page)
         {
             case "General":
-                AddSetting(1, "Character width", 1, ["Half width", "Full width"]);
-                AddSetting(2, "Punctuation", 1, ["Cantonese", "English"]);
                 AddSetting(3, "Character variant", 1, ["Traditional", "Hong Kong", "Taiwan", "Simplified"]);
                 AddNumberSetting(4, "Candidates per page", 1, 10);
-                break;
-            case "Fonts":
                 AddNumberSetting(5, "Candidate size", 11, 24);
                 AddNumberSetting(6, "Number size", 11, 24);
                 AddNumberSetting(7, "Jyutping size", 11, 24);
